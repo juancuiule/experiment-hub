@@ -243,6 +243,7 @@ The `docs/` folder contains precise reference documentation — use it before re
 | `docs/components.md` | All component types and their props (content, response, layout, control) |
 | `docs/data-keys.md` | The 5 reference prefixes: `$$`, `@`, `$`, `#`, `%` |
 | `docs/answer-piping.md` | String interpolation in labels and content (`{{ }}` syntax) |
+| `docs/codebook.md` | Auto-generated data dictionary derived from the typed config |
 | `docs/i18n.md` | Localized message dictionary and the `[[ ]]` token |
 | `docs/validate.md` | All validation error codes with explanations |
 | `CONTEXT.md` | Domain glossary — canonical vocabulary for experiments, nodes, and runtime (repo root) |
