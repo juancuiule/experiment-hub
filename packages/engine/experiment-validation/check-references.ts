@@ -63,21 +63,28 @@ function referencesInCondition(condition: Condition): string[] {
   }
 }
 
-function referencesInFormula(formula: Formula): string[] {
+// The references a formula reads, grouped by the extra @ ids its evaluation
+// exposes. count.where sees each input under @current (formulas.ts).
+type FormulaRefs = { refs: string[]; loops?: string[] };
+
+function referencesInFormula(formula: Formula): FormulaRefs[] {
   switch (formula.type) {
     case 'sum':
     case 'mean':
     case 'min':
     case 'max':
-      return formula.inputs;
+      return [{ refs: formula.inputs }];
     case 'count': {
       const { inputs, where } = formula;
-      return [...inputs, ...(where ? referencesInCondition(where) : [])];
+      return [
+        { refs: inputs },
+        { refs: where ? referencesInCondition(where) : [], loops: ['current'] },
+      ];
     }
     case 'conditional':
-      return referencesInCondition(formula.condition);
+      return [{ refs: referencesInCondition(formula.condition) }];
     case 'lookup':
-      return [formula.input];
+      return [{ refs: [formula.input] }];
     case 'loop-aggregate':
       // Items come from context.loops[loopId].values and the where / field
       // references ($<field>, @item) are iteration-scoped, so a loop-aggregate
@@ -91,7 +98,9 @@ function referencesInFormula(formula: Formula): string[] {
     case 'split': {
       const n =
         typeof formula.n === 'string' && parseRef(formula.n) ? [formula.n] : [];
-      return Array.isArray(formula.input) ? [...n] : [formula.input, ...n];
+      return [
+        { refs: Array.isArray(formula.input) ? [...n] : [formula.input, ...n] },
+      ];
     }
     default:
       return [];
@@ -493,24 +502,33 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
         let computeAvailable: Available = available;
 
         node.props.computations.forEach((computation) => {
-          referencesInFormula(computation.formula).forEach((ref) => {
-            if (!isAvailable(ref, computeAvailable)) {
-              const parsed = parseRef(ref);
-              if (parsed?.prefix === PREFIX.SCREEN) {
-                rawErrors.push({
-                  code: 'unknown-compute-output-reference',
-                  category: 'reference',
-                  message: `Compute "${node.id}" output "${computation.outputKey}" uses "${ref}" but "${parsed.path.split('.')[0]}" is not an output declared earlier in this compute node`,
-                });
-              } else {
-                rawErrors.push(
-                  unavailableRefError(
-                    ref,
-                    `Compute "${node.id}" output "${computation.outputKey}"`,
-                  ),
-                );
+          referencesInFormula(computation.formula).forEach((group) => {
+            const groupAvailable: Available = {
+              ...computeAvailable,
+              loops: new Set([
+                ...computeAvailable.loops,
+                ...(group.loops ?? []),
+              ]),
+            };
+            group.refs.forEach((ref) => {
+              if (!isAvailable(ref, groupAvailable)) {
+                const parsed = parseRef(ref);
+                if (parsed?.prefix === PREFIX.SCREEN) {
+                  rawErrors.push({
+                    code: 'unknown-compute-output-reference',
+                    category: 'reference',
+                    message: `Compute "${node.id}" output "${computation.outputKey}" uses "${ref}" but "${parsed.path.split('.')[0]}" is not an output declared earlier in this compute node`,
+                  });
+                } else {
+                  rawErrors.push(
+                    unavailableRefError(
+                      ref,
+                      `Compute "${node.id}" output "${computation.outputKey}"`,
+                    ),
+                  );
+                }
               }
-            }
+            });
           });
 
           const { formula, outputKey } = computation;
