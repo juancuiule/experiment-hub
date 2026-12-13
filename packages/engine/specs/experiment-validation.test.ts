@@ -2774,7 +2774,16 @@ describe('compute node — loop-aggregate formula validation', () => {
             },
           ],
         },
-        { slug: 'trial', components: [] },
+        {
+          slug: 'trial',
+          components: [
+            {
+              componentFamily: 'response',
+              template: 'text-input',
+              props: { dataKey: 'answer', label: 'Answer' },
+            },
+          ],
+        },
         { slug: 'end', components: [] },
       ],
     };
