@@ -18,7 +18,7 @@ import {
   State,
 } from '../types';
 import { shuffle } from '../utils';
-import { mergeContext, withCurrentItem } from './context';
+import { mergeContext, withCurrentItem, withoutCurrentItem } from './context';
 import { evaluateFormula } from './formulas';
 import {
   getChildNodes,
@@ -198,7 +198,7 @@ async function enterStep(step: FlowStep): Promise<Moved> {
 
     // Skip the loop entirely when there are no values to iterate
     if (values.length === 0) {
-      const ctx = mergeContext(step.context, {
+      const ctx = mergeContext(withoutCurrentItem(step.context, node.id), {
         loops: { [node.id]: { order: [], values: [] } },
       });
       return continueAfter(step, node.id, ctx);
@@ -590,7 +590,11 @@ async function settleLoop(
   while (current.state.type === 'exit') {
     index += 1;
     if (index >= state.values.length) {
-      return continueAfter(step, state.node.id, current.context);
+      return continueAfter(
+        step,
+        state.node.id,
+        withoutCurrentItem(current.context, state.node.id),
+      );
     }
     const context = withCurrentItem(
       current.context,

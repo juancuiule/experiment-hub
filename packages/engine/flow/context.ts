@@ -30,3 +30,9 @@ export function withCurrentItem(
     },
   });
 }
+
+export function withoutCurrentItem(context: Context, loopId: string): Context {
+  const loopData = { ...context.loopData };
+  delete loopData[loopId];
+  return { ...context, loopData };
+}
