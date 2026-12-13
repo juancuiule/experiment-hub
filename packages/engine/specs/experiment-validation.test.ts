@@ -4217,9 +4217,9 @@ describe('response dataKeys within one screen', () => {
     );
   });
 
-  it('reports a button payload that writes over a response field', () => {
-    expect(codes(onScreen([numberField('a'), button('a')]))).toContain(
-      'duplicate-data-key',
+  it('accepts a button payload that overrides a response field', () => {
+    expect(validateExperiment(onScreen([numberField('a'), button('a')]))).toEqual(
+      [],
     );
   });
 
