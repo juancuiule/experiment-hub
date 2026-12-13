@@ -54,5 +54,20 @@ export function checkScreenDefinitions(
     }
   });
 
+  // 4. A minimum duration must be a non-negative finite number of ms: a
+  // negative one never blocks, and NaN or Infinity blocks forever.
+  screens.forEach(({ slug, minDuration }) => {
+    if (
+      minDuration &&
+      !(Number.isFinite(minDuration.ms) && minDuration.ms >= 0)
+    ) {
+      errors.push({
+        code: 'invalid-min-duration',
+        category: 'screen',
+        message: `Screen "${slug}" has minDuration.ms ${minDuration.ms}, but it must be a non-negative finite number of milliseconds`,
+      });
+    }
+  });
+
   return errors;
 }

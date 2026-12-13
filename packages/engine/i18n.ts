@@ -108,6 +108,8 @@ export const BUILTIN_MESSAGES = {
   'validation.maxSelected': 'Select at most {value} options',
   'validation.rangeOrder': 'Lower bound must not exceed upper bound',
   'validation.mustBe': 'Must be {value}',
+  'validation.minDuration':
+    'Please take a moment to read this screen before continuing',
   'ui.selectOne': 'Select one',
   'ui.continue': 'Continue',
 } as const;
