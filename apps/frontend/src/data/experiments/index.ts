@@ -5,6 +5,7 @@ import ocean from './ocean';
 import pandemic from './pandemic';
 import tribalismo from './tribalismo';
 import pecados from './pecados';
+import grisesMorales from './grises-morales';
 import i18nDemo from './i18n-demo';
 import alteredXperience from './axp';
 
@@ -15,6 +16,7 @@ export const EXPERIMENTS: Record<string, ExperimentFlow> = {
   'i18n-demo': i18nDemo,
   ocean,
   pecados,
+  'grises-morales': grisesMorales,
   tribalismo,
   axp: alteredXperience,
   test: {
