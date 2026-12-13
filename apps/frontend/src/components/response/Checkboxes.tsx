@@ -78,7 +78,7 @@ export function Checkboxes({ component, form, context, sharedOptions }: Props) {
                   >
                     {opt.label}
                   </Label>
-                  {opt.tooltip && <OptionTooltip text={opt.tooltip} />}
+                  {opt.tooltip && <OptionTooltip text={opt.tooltip} context={context} />}
                 </div>
               );
             })}
