@@ -121,7 +121,7 @@ function Bool({ k, p, set }: { k: string; p: Props; set: Patch }) {
       type="checkbox"
       checked={!!p[k]}
       onChange={(e) => set({ [k]: e.target.checked })}
-      className="accent-accent"
+      className="accent-content-active"
     />
   );
 }
@@ -498,7 +498,7 @@ function PayloadEditor({ p, set }: { p: Props; set: Patch }) {
                 : undefined,
             })
           }
-          className="accent-accent"
+          className="accent-content-active"
         />
       </div>
       {payload && (

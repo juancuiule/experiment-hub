@@ -16,7 +16,7 @@ export default function ScreensIndex() {
           <Link
             key={slug}
             href={`/screens/${slug}`}
-            className="border-border-default hover:border-accent rounded-lg border px-3 py-2 text-sm"
+            className="bg-background-surface border-border-default hover:border-content-active rounded-lg border px-3 py-2 text-sm transition-[border-color] duration-150 ease-out"
           >
             <span className="text-content-primary font-medium">{slug}</span>
             <span className="text-content-secondary ml-2 text-xxs">

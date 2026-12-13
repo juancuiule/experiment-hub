@@ -89,9 +89,9 @@ function EditableComponent(props: InnerProps) {
 
   const wrapCls = `relative rounded transition-shadow ${
     selected
-      ? 'outline-accent outline-2 -outline-offset-1 outline'
+      ? 'outline-content-active outline-2 -outline-offset-1 outline'
       : hovered
-        ? 'outline-accent/60 outline-dashed outline-1 -outline-offset-1 outline'
+        ? 'outline-content-active/60 outline-dashed outline-1 -outline-offset-1 outline'
         : ''
   }`;
 
@@ -203,7 +203,7 @@ function EditableComponent(props: InnerProps) {
           autoFocus
           defaultValue={v}
           rows={4}
-          className="border-accent bg-background text-content-primary w-full rounded border px-1.5 py-1 font-mono text-xs"
+          className="border-content-active bg-background text-content-primary w-full rounded border px-1.5 py-1 font-mono text-xs"
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Escape') h.onEdit(null);
@@ -213,7 +213,7 @@ function EditableComponent(props: InnerProps) {
         <input
           autoFocus
           defaultValue={v}
-          className="border-accent bg-background text-content-primary w-full rounded border px-1.5 py-1 text-sm"
+          className="border-content-active bg-background text-content-primary w-full rounded border px-1.5 py-1 text-sm"
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === 'Enter') commit(e.currentTarget.value);
@@ -284,7 +284,7 @@ function EditableComponent(props: InnerProps) {
       }}
     >
       {dropTarget && h.dragKey && (
-        <div className="bg-accent pointer-events-none absolute inset-x-0 -top-0.5 z-10 h-0.5" />
+        <div className="bg-content-active pointer-events-none absolute inset-x-0 -top-0.5 z-10 h-0.5" />
       )}
       {/* drag handle — shown on hover; a draggable wrapper would eat clicks.
           Ancestor handles also show when a descendant is hovered (a container's

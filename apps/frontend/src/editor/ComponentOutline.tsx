@@ -127,9 +127,9 @@ export default function ComponentOutline({
             key={key}
             className={`group flex items-center gap-1 rounded px-1 py-0.5 ${
               sel
-                ? 'bg-accent-subtle text-content-primary'
+                ? 'bg-content-active/15 text-content-primary'
                 : hov
-                  ? 'bg-accent-subtle/60 text-content-primary'
+                  ? 'bg-content-active/10 text-content-primary'
                   : 'hover:bg-surface-subtle text-content-secondary'
             }`}
             style={{ paddingLeft: `${4 + depth * 12}px` }}

@@ -309,7 +309,7 @@ export default function ScreenEditor({
             type="button"
             onClick={publishNow}
             disabled={publish.status === 'busy'}
-            className="bg-accent text-accent-foreground ml-auto cursor-pointer rounded px-2 py-0.5 text-xxs font-medium disabled:opacity-50"
+            className="bg-content-active text-content-inverted ml-auto cursor-pointer rounded px-2 py-0.5 text-xxs font-medium disabled:opacity-50"
           >
             {publish.status === 'busy' ? '…' : `Publish${dirty ? ' ●' : ''}`}
           </button>
