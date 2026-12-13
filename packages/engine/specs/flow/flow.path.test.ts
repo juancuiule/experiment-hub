@@ -623,12 +623,12 @@ describe('path with branch contributing a chain of screens', () => {
 
     step = await traverse(step, {}); // screen-1 → screen-2 (sequential in chain)
     expect((step.state as any).innerState.node.id).toBe('screen-2');
-    expect((step.state as any).visibleStep).toBe(1); // path step didn't advance
+    expect((step.state as any).visibleStep).toBe(2); // every arm screen advances the stepper
     expect((step.state as any).visibleTotal).toBe(4);
 
     step = await traverse(step, {}); // screen-2 done → screen-z
     expect((step.state as any).innerState.node.id).toBe('screen-z');
-    expect((step.state as any).visibleStep).toBe(2);
+    expect((step.state as any).visibleStep).toBe(3);
     expect((step.state as any).visibleTotal).toBe(4);
   });
 
