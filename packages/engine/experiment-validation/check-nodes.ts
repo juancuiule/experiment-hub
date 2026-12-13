@@ -7,7 +7,6 @@ import {
 } from '../nodes';
 import { ExperimentFlow } from '../types';
 import { ValidationError } from './types';
-import { validateConditionStructure } from './validate-condition-structure';
 
 function validateChildContainer<N extends BranchNode | ForkNode>(
   nodes: FrameworkNode[],
@@ -200,14 +199,6 @@ export function checkNodes({ nodes }: ExperimentFlow): ValidationError[] {
     'branch',
     'branches',
   );
-
-  nodes
-    .filter((n): n is BranchNode => n.type === 'branch')
-    .forEach((branchNode) => {
-      branchNode.props.branches.forEach((branch) => {
-        errors.push(...validateConditionStructure(branch.config, 'branch'));
-      });
-    });
 
   const forkErrors = validateChildContainer<ForkNode>(
     nodes,
