@@ -64,7 +64,7 @@ export function Checkboxes({ component, form, context, sharedOptions }: Props) {
                       'border-border-default size-4 rounded-sm border',
                       'flex shrink-0 items-center justify-center',
                       'data-[state=checked]:bg-content-active data-[state=checked]:border-content-active',
-                      'cursor-pointer transition-[background-color,border-color,transform] duration-75 ease-out active:scale-[0.96]',
+                      'cursor-pointer transition-[background-color,border-color,scale] duration-150 ease-out active:scale-[0.96]',
                     )}
                   >
                     <CheckboxPrimitive.Indicator>

@@ -25,7 +25,7 @@ export function Image({ component, context }: Props) {
         src={src ?? undefined}
         alt={alt}
         className={twMerge(
-          'w-full outline outline-1 outline-[oklch(0_0_0/0.1)] dark:outline-[oklch(1_0_0/0.1)]',
+          'w-full outline outline-1 -outline-offset-1 outline-[oklch(0_0_0/0.1)] dark:outline-[oklch(1_0_0/0.1)]',
           component.props.className,
         )}
       />

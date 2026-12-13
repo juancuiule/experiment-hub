@@ -34,7 +34,7 @@ export default async function NodesIndexPage() {
           <Link
             key={exp.slug}
             href={`/nodes/${exp.slug}`}
-            className="bg-background-surface border-border-default hover:border-content-active flex items-center gap-2 rounded-lg border p-3 transition-colors"
+            className="bg-background-surface border-border-default hover:border-content-active flex items-center gap-2 rounded-lg border p-3 transition-[border-color] duration-150 ease-out"
           >
             <GitBranch size={14} className="text-content-secondary" />
             <span className="text-content-primary truncate text-sm">

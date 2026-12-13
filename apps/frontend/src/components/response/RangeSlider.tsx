@@ -91,7 +91,7 @@ export function RangeSlider({ component, form, context }: Props) {
                       left: `calc(${percent}% + ${8 * (1 - (2 * percent) / 100)}px)`,
                     }}
                     className={twMerge(
-                      'pointer-events-none absolute bottom-7 z-50 flex origin-bottom -translate-x-1/2 scale-95 flex-col items-center opacity-0 transition-[opacity,transform] duration-150 ease-out',
+                      'pointer-events-none absolute bottom-7 z-50 flex origin-bottom -translate-x-1/2 scale-95 flex-col items-center opacity-0 transition-[opacity,scale] duration-150 ease-out',
                       THUMB_TOOLTIP_ACTIVE_CLASS[idx],
                     )}
                   >

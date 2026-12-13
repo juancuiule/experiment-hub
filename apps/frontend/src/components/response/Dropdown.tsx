@@ -54,7 +54,7 @@ export function Dropdown({ component, form, context, sharedOptions }: Props) {
               <SelectPrimitive.Content
                 position="popper"
                 sideOffset={4}
-                className="bg-background-surface border-border-default z-50 overflow-hidden rounded-md border shadow-md"
+                className="bg-background-surface border-border-default z-50 overflow-hidden rounded-lg border shadow-md"
                 style={{ minWidth: 'var(--radix-select-trigger-width)' }}
               >
                 <SelectPrimitive.Viewport className="p-1">
@@ -67,7 +67,7 @@ export function Dropdown({ component, form, context, sharedOptions }: Props) {
                     <SelectPrimitive.Item
                       key={opt.value}
                       value={opt.value}
-                      className="data-highlighted:bg-content-active data-highlighted:text-content-inverted flex cursor-pointer items-center gap-2 rounded-sm px-3 py-2 text-sm outline-none"
+                      className="data-highlighted:bg-content-active data-highlighted:text-content-inverted flex cursor-pointer items-center gap-2 rounded-[3px] px-3 py-2 text-sm outline-none"
                     >
                       <SelectPrimitive.ItemText>
                         {resolveValuesInString(opt.label, context)}
