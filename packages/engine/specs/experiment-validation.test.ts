@@ -3707,6 +3707,15 @@ const radio = (dataKey: string, options: any, extra: object = {}) => ({
 
 // start → s-q (slug q, fields a, b) → L (static loop over a/b, template
 // screen "trial" with field "answer") → c → end
+function withLoopValues(flow: ExperimentFlow, values: any[]): ExperimentFlow {
+  return {
+    ...flow,
+    nodes: flow.nodes.map((n) =>
+      n.id === 'L' ? { ...n, props: { type: 'static', values } } : n,
+    ) as ExperimentFlow['nodes'],
+  };
+}
+
 function loopThenCompute(
   computations: any[],
   trialComponents: any[] = [numberField('answer')],
@@ -3911,11 +3920,112 @@ describe('iteration references name a real member', () => {
   });
 
   it('accepts @loop.value, @loop.value.prop and @loop.index', () => {
-    const flow = loopThenCompute(
-      [],
-      [richText('{{@L.value}} {{@L.value.name}} {{@L.index}}')],
+    const flow = withLoopValues(
+      loopThenCompute(
+        [],
+        [richText('{{@L.value}} {{@L.value.name}} {{@L.index}}')],
+      ),
+      [{ name: 'x' }, { name: 'y' }],
     );
     expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  describe('@loop.value.<prop> on a static loop', () => {
+    const items = [
+      { id: 'a', pro: ['p1'], meta: { tag: 't' } },
+      { id: 'b', contra: ['c1'] },
+    ];
+    const onScreen = (text: string, values: any[] = items) =>
+      withLoopValues(loopThenCompute([], [richText(text)]), values);
+
+    it('accepts a property path that some item has', () => {
+      expect(
+        validateExperiment(
+          onScreen('{{@L.value.pro}} {{@L.value.contra}} {{@L.value.meta.tag}}'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('reports a property no item has', () => {
+      expect(messages(onScreen('{{@L.value.pros}}'))).toContain(
+        'Screen "trial" uses "@L.value.pros" but no item of loop "L" has "pros"',
+      );
+      expect(codes(onScreen('{{@L.value.meta.nope}}'))).toContain(
+        'invalid-iteration-reference',
+      );
+    });
+
+    it('reports a property of a string item', () => {
+      expect(codes(onScreen('{{@L.value.name}}', ['x', 'y']))).toContain(
+        'invalid-iteration-reference',
+      );
+    });
+
+    it('reports it in a condition and in a dynamic loop source too', () => {
+      const flow: ExperimentFlow = {
+        nodes: [
+          start,
+          {
+            id: 'L',
+            type: 'loop',
+            props: { type: 'static', values: items },
+          },
+          {
+            id: 'b',
+            type: 'branch',
+            props: {
+              name: 'b',
+              branches: [
+                {
+                  id: 'has',
+                  name: 'has',
+                  config: { type: 'simple', operator: 'eq', dataKey: '@L.value.kind', value: 'x' },
+                },
+              ],
+            },
+          },
+          { id: 'D', type: 'loop', props: { type: 'dynamic', dataKey: '@L.value.cons' } },
+          makeScreen('s-t', 'trial'),
+          end,
+        ],
+        edges: [
+          seq('start', 'L'),
+          { type: 'loop-template', from: 'L', to: 'b' },
+          { type: 'branch-condition', from: 'b.has', to: 'D' },
+          { type: 'branch-default', from: 'b', to: 'D' },
+          { type: 'loop-template', from: 'D', to: 's-t' },
+          seq('L', 'end'),
+        ],
+        screens: [{ slug: 'trial', components: [] }],
+      };
+      const found = messages(flow);
+      expect(found).toContain(
+        'Node "b" uses "@L.value.kind" but no item of loop "L" has "kind"',
+      );
+      expect(found).toContain(
+        'Node "D" uses "@L.value.cons" but no item of loop "L" has "cons"',
+      );
+    });
+
+    it('accepts any property of a dynamic loop item', () => {
+      const flow: ExperimentFlow = {
+        nodes: [
+          start,
+          { id: 'd', type: 'data', props: { name: 'd', data: { list: [] } } },
+          { id: 'D', type: 'loop', props: { type: 'dynamic', dataKey: '$$d.list' } },
+          makeScreen('s-t', 'trial'),
+          end,
+        ],
+        edges: [
+          seq('start', 'd'),
+          seq('d', 'D'),
+          { type: 'loop-template', from: 'D', to: 's-t' },
+          seq('D', 'end'),
+        ],
+        screens: [{ slug: 'trial', components: [richText('{{@D.value.anything}}')] }],
+      };
+      expect(validateExperiment(flow)).toEqual([]);
+    });
   });
 
   it('reports @loop.<anything else>', () => {
