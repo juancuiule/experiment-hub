@@ -2722,7 +2722,10 @@ describe('compute node — loop-aggregate formula validation', () => {
   const loopNode = {
     id: 'trial-loop',
     type: 'loop' as const,
-    props: { type: 'static' as const, values: ['a', 'b'] },
+    props: {
+      type: 'static' as const,
+      values: [{ correct: 'a' }, { correct: 'b' }],
+    },
   };
 
   function makePickCompute(loopId: string) {

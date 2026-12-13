@@ -242,7 +242,7 @@ A `for-each` component with `randomized: true` is shuffled once at screen entry,
 
 ### 5.5 `@` and `#` references must name a member the iteration exposes
 
-A loop exposes `@loopId.value` (at any depth, e.g. `@loopId.value.name`) and `@loopId.index`. A for-each component exposes `#id.value` and `#id.index` the same way. Inside a `loop-aggregate`, `@loopId` also exposes the responses the loop's template collected, e.g. `@loopId.trial.answer`. Inside a `count` formula's `where`, `@current` is the input under test.
+A loop exposes `@loopId.value` (at any depth, e.g. `@loopId.value.name`) and `@loopId.index`. A static loop's items are known, so a property path into its value (`@loopId.value.name`, `@loopId.value.meta.tag`) must be one that at least one item has; a string item has no properties. A dynamic loop's items are only known at runtime, so any path is accepted. A for-each component exposes `#id.value` and `#id.index` the same way. Inside a `loop-aggregate`, `@loopId` also exposes the responses the loop's template collected, e.g. `@loopId.trial.answer`. Inside a `count` formula's `where`, `@current` is the input under test.
 
 - **Code:** `invalid-iteration-reference`
 - **Why:** Any other member resolves to `undefined` at runtime: a label renders empty and a condition never matches.
@@ -386,7 +386,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `max-selection-exceeds-options` | A `checkboxes` `max` is larger than its number of options (warning)               |
 | `empty-options`           | An inline option list or a shared option set is empty                                   |
 | `duplicate-option-value`  | An option list or shared option set has two options with the same `value`               |
-| `invalid-iteration-reference` | An `@` or `#` reference names a member other than `value` / `index` (or, in a `loop-aggregate`, a field the loop template collected) |
+| `invalid-iteration-reference` | An `@` or `#` reference names a member other than `value` / `index` (or, in a `loop-aggregate`, a field the loop template collected), or an `@loopId.value.<prop>` path that no item of the static loop has |
 | `loop-not-completed`      | A `loop-aggregate` / `collect-loop` reads a loop that is not guaranteed to have run before it |
 | `loop-level-mismatch`     | A `loop-aggregate` / `collect-loop` runs at a different path level than its loop          |
 | `unknown-loop-screen`     | A `collect-loop` `screen` is not written by the loop template                            |
