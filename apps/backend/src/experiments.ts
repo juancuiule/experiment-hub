@@ -1,5 +1,4 @@
 import { validateExperiment } from "@experiment-hub/engine/experiment-validation";
-import type { ExperimentFlow } from "@experiment-hub/engine/types";
 import {
   Context,
   DateTime,
@@ -45,10 +44,11 @@ export const canonicalize = (value: unknown, depth = 0): string => {
   return JSON.stringify(value);
 };
 
-// Minimal structural gate before the deep validator: the semantic checks
-// assume nodes/edges/screens are arrays, so junk shapes get a clean 400
-// instead of a validator crash. Full shape fidelity lives in the render
-// path's validateExperiment, which runs again here.
+// Minimal structural gate before canonicalization: junk top-level shapes get
+// a clean INVALID_SHAPE 400 before the config is hashed. Full shape fidelity
+// lives in validateExperiment, which runs below: it parses every node, edge,
+// component and condition against the model and reports invalid-shape
+// errors instead of throwing.
 const ConfigShape = Schema.Struct({
   nodes: Schema.Array(Schema.Unknown),
   edges: Schema.Array(Schema.Unknown),
@@ -216,7 +216,7 @@ export class Experiments extends Context.Service<
           }
 
           const errors = yield* Effect.try({
-            try: () => validateExperiment(config as ExperimentFlow),
+            try: () => validateExperiment(config),
             catch: (e) =>
               new InvalidExperiment({
                 slug,

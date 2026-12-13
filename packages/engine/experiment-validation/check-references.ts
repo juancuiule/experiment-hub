@@ -3,11 +3,11 @@ import { Condition } from '../conditions';
 import { resolveIterKey } from '../flow';
 import {
   BARE_DOUBLE_DOLLAR_RE,
-  HAS_WRAPPED_TOKEN_RE,
   IS_BARE_REF_RE,
   PREFIX,
   TEMPLATE_TOKEN_RE,
   parseRef,
+  parseRefWithNested,
 } from '../tokens';
 import {
   isBranchConditionEdge,
@@ -17,10 +17,20 @@ import {
   isPathEdge,
   isSequentialEdge,
 } from '../edges';
+import {
+  LikertOptionsSource,
+  Option,
+  OptionsSource,
+} from '../components/response';
 import { Formula, FrameworkNode, StartNode } from '../nodes';
 import { resolveValuesInString } from '../resolve';
 import { FrameworkScreen } from '../screen';
 import { ExperimentFlow } from '../types';
+import {
+  namespaceErrors,
+  overwriteErrors,
+  siblingOverwriteErrors,
+} from './data-writes';
 import { isFrom } from './edge-helpers';
 import { ValidationError } from './types';
 
@@ -43,15 +53,18 @@ import { ValidationError } from './types';
 // => stored in context.screenData.foreachData keyed by the for-each id, used with .value/.index
 // Example: #foreachDrug.value => context.screenData.foreachData.foreachDrug.value
 
+// A dataKey or value with a nested token (e.g. "$field-{{#fe.value}}") is
+// resolved at runtime, so only its inner references can be checked statically.
 function referencesInCondition(condition: Condition): string[] {
   switch (condition.type) {
     case 'simple': {
       return [
         condition.dataKey,
-        ...(typeof condition.value === 'string' && parseRef(condition.value)
+        ...(typeof condition.value === 'string' &&
+        parseRefWithNested(condition.value)
           ? [condition.value]
           : []),
-      ];
+      ].flatMap(extractRefs);
     }
     case 'and':
     case 'or': {
@@ -63,26 +76,52 @@ function referencesInCondition(condition: Condition): string[] {
   }
 }
 
-function referencesInFormula(formula: Formula): string[] {
+// The references a formula reads, grouped by the extra @ ids its evaluation
+// exposes (formulas.ts): count.where sees each input under @current, and a
+// loop-aggregate sees each iteration of its loop under @<loopId>.
+type FormulaRefs = { refs: string[]; loops?: Array<[string, Members]> };
+
+function referencesInFormula(
+  formula: Formula,
+  completedLoops: Map<string, LoopTemplate>,
+): FormulaRefs[] {
   switch (formula.type) {
     case 'sum':
     case 'mean':
     case 'min':
     case 'max':
-      return formula.inputs;
+      return [{ refs: formula.inputs }];
     case 'count': {
       const { inputs, where } = formula;
-      return [...inputs, ...(where ? referencesInCondition(where) : [])];
+      return [
+        { refs: inputs },
+        {
+          refs: where ? referencesInCondition(where) : [],
+          loops: [['current', 'any']],
+        },
+      ];
     }
     case 'conditional':
-      return referencesInCondition(formula.condition);
+      return [{ refs: referencesInCondition(formula.condition) }];
     case 'lookup':
-      return [formula.input];
-    case 'loop-aggregate':
-      // Items come from context.loops[loopId].values and the where / field
-      // references ($<field>, @item) are iteration-scoped, so a loop-aggregate
-      // has no outer-scope references to validate. loopId is checked separately.
-      return [];
+      return [{ refs: [formula.input] }];
+    case 'loop-aggregate': {
+      // @ refs to another loop are reported by the loopId mismatch check.
+      const refs = [
+        ...(formula.where ? referencesInCondition(formula.where) : []),
+        ...(formula.op === 'count' ? [] : [formula.field]),
+      ].filter(
+        (ref) =>
+          !ref.startsWith(PREFIX.LOOP) ||
+          parseRef(ref)?.path.split('.')[0] === formula.loopId,
+      );
+      // An unknown or not-yet-run loop is reported on its own; don't cascade.
+      const template = completedLoops.get(formula.loopId);
+      const members: Members = template
+        ? new Set([...ITERATION_MEMBERS, ...template.keys])
+        : 'any';
+      return [{ refs, loops: [[formula.loopId, members]] }];
+    }
     case 'collect-loop':
       // Reads the loop's own iteration data; no outer-scope references to
       // validate. loopId is checked separately.
@@ -91,7 +130,9 @@ function referencesInFormula(formula: Formula): string[] {
     case 'split': {
       const n =
         typeof formula.n === 'string' && parseRef(formula.n) ? [formula.n] : [];
-      return Array.isArray(formula.input) ? [...n] : [formula.input, ...n];
+      return [
+        { refs: Array.isArray(formula.input) ? [...n] : [formula.input, ...n] },
+      ];
     }
     default:
       return [];
@@ -115,14 +156,31 @@ function extractRefs(text: string): string[] {
   return ref ? [`${ref.prefix}${ref.path}`] : [];
 }
 
+// The members an @ or # id exposes. A loop or for-each iteration exposes its
+// item (`value`, at any depth) and `index`. A loop-aggregate additionally sees
+// the responses its loop's template collected. count's @current is the input
+// itself, so any path under it resolves.
+type Members = Set<string> | 'any';
+const ITERATION_MEMBERS: Members = new Set(['value', 'index']);
+
+// A loop whose iterations have run: the data path it ran at, and what its
+// template wrote relative to one iteration: the namespaces at the iteration's
+// top level (screen slugs, compute ids) and data keys such as "trial.answer".
+type LoopTemplate = { level: string; names: Set<string>; keys: Set<string> };
+
 type Available = {
   // Used at node and screen level
   dataKeys: Set<string>; // => referenced by $$
-  loops: Set<string>; // => referenced by @
+  // Every data path a node has written under (a screen slug, a compute or
+  // data node id), including ones whose keys are only known at runtime
+  namespaces: Set<string>;
+  loops: Map<string, Members>; // => referenced by @
+  // Loops whose iterations are guaranteed to have run (for loop-aggregate)
+  completedLoops: Map<string, LoopTemplate>;
 
   // Used only at screen level (reset on entering each node)
   screenKeys: Set<string>; // => referenced by $ (screen response or compute output)
-  forEach: Set<string>; // => referenced by #
+  forEach: Map<string, Members>; // => referenced by #
 };
 
 // A reference is available if some collected key equals it or is an ancestor of
@@ -134,37 +192,64 @@ function hasKeyOrAncestor(path: string, keys: Set<string>): boolean {
   return [...keys].some((key) => path === key || path.startsWith(`${key}.`));
 }
 
-function isAvailable(reference: string, available: Available): boolean {
+// The error a reference produces at this point in the walk, or null when it
+// resolves. An @ id that is not in scope means the reference sits outside the
+// loop it belongs to; an @ or # id in scope must still name a member the
+// iteration exposes; anything else is data not guaranteed to be written yet.
+function referenceError(
+  reference: string,
+  available: Available,
+  context: string,
+): ValidationError | null {
   const ref = parseRef(reference);
-  if (!ref) return false;
+  const unavailable: ValidationError = {
+    code: 'unavailable-reference',
+    category: 'reference',
+    message: `${context} references "${reference}" but that data is not guaranteed to be available at this point`,
+  };
+  if (!ref) return unavailable;
   switch (ref.prefix) {
     case PREFIX.DATA:
-      return hasKeyOrAncestor(ref.path, available.dataKeys);
+      return hasKeyOrAncestor(ref.path, available.dataKeys)
+        ? null
+        : unavailable;
     case PREFIX.SCREEN:
-      return hasKeyOrAncestor(ref.path, available.screenKeys);
+      return hasKeyOrAncestor(ref.path, available.screenKeys)
+        ? null
+        : unavailable;
     case PREFIX.LOOP:
-      return available.loops.has(ref.path.split('.')[0]);
-    case PREFIX.FOREACH:
-      return available.forEach.has(ref.path.split('.')[0]);
+    case PREFIX.FOREACH: {
+      const [id, ...rest] = ref.path.split('.');
+      const scope =
+        ref.prefix === PREFIX.LOOP ? available.loops : available.forEach;
+      const members = scope.get(id);
+      if (!members) {
+        return ref.prefix === PREFIX.LOOP
+          ? {
+              code: 'invalid-reference',
+              category: 'reference',
+              message: `${context} uses "${reference}" but is not inside a loop`,
+            }
+          : unavailable;
+      }
+      if (members === 'any' || hasKeyOrAncestor(rest.join('.'), members)) {
+        return null;
+      }
+      return {
+        code: 'invalid-iteration-reference',
+        category: 'reference',
+        message: `${context} uses "${reference}" but "${ref.prefix}${id}" only exposes ${[...members].map((m) => `"${m}"`).join(', ')}`,
+      };
+    }
   }
 }
 
-// Maps an unavailable reference to a ValidationError. An @ reference that is not
-// in scope means it is used outside the loop it belongs to; anything else is data
-// that is not guaranteed to have been written at this point in the flow.
-function unavailableRefError(ref: string, context: string): ValidationError {
-  if (ref.startsWith(PREFIX.LOOP)) {
-    return {
-      code: 'invalid-reference',
-      category: 'reference',
-      message: `${context} uses "${ref}" but is not inside a loop`,
-    };
-  }
-  return {
-    code: 'unavailable-reference',
-    category: 'reference',
-    message: `${context} references "${ref}" but that data is not guaranteed to be available at this point`,
-  };
+function referenceErrors(
+  refs: string[],
+  available: Available,
+  context: string,
+): ValidationError[] {
+  return refs.flatMap((ref) => referenceError(ref, available, context) ?? []);
 }
 
 // A bare $$ token sitting in prose without {{…}} braces is never interpolated
@@ -172,8 +257,9 @@ function unavailableRefError(ref: string, context: string): ValidationError {
 // to the participant verbatim. We scan only for $$ — flagging bare $, @ or #
 // would false-positive on currency ("$5"), handles ("@you") and counts ("#1").
 function unwrappedRefErrors(text: string, context: string): ValidationError[] {
-  if (HAS_WRAPPED_TOKEN_RE.test(text) || IS_BARE_REF_RE.test(text)) return [];
-  return [...text.matchAll(BARE_DOUBLE_DOLLAR_RE)].map((m) => ({
+  if (IS_BARE_REF_RE.test(text)) return [];
+  const prose = text.replace(TEMPLATE_TOKEN_RE, '');
+  return [...prose.matchAll(BARE_DOUBLE_DOLLAR_RE)].map((m) => ({
     code: 'unwrapped-token',
     category: 'reference' as const,
     message: `${context} contains "$$${m[1]}" without {{…}} — it will not be interpolated at runtime`,
@@ -247,21 +333,32 @@ const TEXT_PROPS = [
   'maxLabel',
   'dataKey',
   'errorMessage',
+  'labelTooltip',
+  'title',
+  'body',
 ] as const satisfies ReadonlyArray<ComponentStringPropKey>;
+
+function textErrors(
+  text: string,
+  avail: Available,
+  context: string,
+): ValidationError[] {
+  return [
+    ...unavailableRefErrors(text, avail, context),
+    ...unwrappedRefErrors(text, context),
+  ];
+}
 
 function propsErrors(
   props: Record<string, unknown>,
   context: string,
   avail: Available,
 ): ValidationError[] {
-  return TEXT_PROPS.flatMap((field) => {
-    if (typeof props[field] !== 'string') return [];
-    const text = props[field] as string;
-    return [
-      ...unavailableRefErrors(text, avail, context),
-      ...unwrappedRefErrors(text, context),
-    ];
-  });
+  return TEXT_PROPS.flatMap((field) =>
+    typeof props[field] === 'string'
+      ? textErrors(props[field], avail, context)
+      : [],
+  );
 }
 
 function unavailableRefErrors(
@@ -269,20 +366,49 @@ function unavailableRefErrors(
   available: Available,
   context: string,
 ): ValidationError[] {
-  return extractRefs(text)
-    .filter((ref) => !isAvailable(ref, available))
-    .map((ref) => unavailableRefError(ref, context));
+  return referenceErrors(extractRefs(text), available, context);
+}
+
+// An options source is read where the component renders: a data reference
+// must be available there, and every label or tooltip it shows (inline, or
+// from a statically named shared set) is interpolated like any text prop.
+function optionsErrors(
+  options: OptionsSource | LikertOptionsSource,
+  sharedOptions: Record<string, Option[]>,
+  avail: Available,
+  context: string,
+): ValidationError[] {
+  const optionTextErrors = (
+    list: Array<{ label?: string; tooltip?: string }>,
+  ) =>
+    list.flatMap((option) =>
+      [option.label, option.tooltip].flatMap((text) =>
+        text === undefined ? [] : textErrors(text, avail, context),
+      ),
+    );
+  if (Array.isArray(options)) return optionTextErrors(options);
+  if (typeof options === 'object') {
+    return referenceErrors([options.source], avail, context);
+  }
+  if (options.startsWith(PREFIX.SHARED)) {
+    return optionTextErrors(sharedOptions[options.slice(1)] ?? []);
+  }
+  return referenceErrors([options], avail, context);
 }
 
 function referencesInScreen(
   screen: FrameworkScreen,
   available: Available,
+  sharedOptions: Record<string, Option[]>,
 ): ValidationError[] {
   const context = `Screen "${screen.slug}"`;
   const handlers: Handlers<ValidationError, Available> = [
-    on({ componentFamily: 'response' }, (c, avail) =>
-      propsErrors(c.props, context, avail),
-    ),
+    on({ componentFamily: 'response' }, (c, avail) => [
+      ...propsErrors(c.props, context, avail),
+      ...('options' in c.props
+        ? optionsErrors(c.props.options, sharedOptions, avail, context)
+        : []),
+    ]),
     on({ componentFamily: 'content' }, (c, avail) =>
       propsErrors(c.props, context, avail),
     ),
@@ -313,6 +439,7 @@ function referencesInScreen(
     on(
       { componentFamily: 'control', template: 'conditional' },
       (c, avail, recur): ValidationError[] => [
+        ...referenceErrors(referencesInCondition(c.props.if), avail, context),
         ...recur([c.props.then], avail),
         ...(c.props.else ? recur([c.props.else], avail) : []),
       ],
@@ -322,13 +449,11 @@ function referencesInScreen(
       (c, avail, recur): ValidationError[] => {
         const sourceErrors =
           c.props.type === 'dynamic'
-            ? extractRefs(c.props.dataKey)
-                .filter((ref) => !isAvailable(ref, avail))
-                .map((ref) => unavailableRefError(ref, context))
+            ? unavailableRefErrors(c.props.dataKey, avail, context)
             : [];
         const innerAvail = {
           ...avail,
-          forEach: new Set([...avail.forEach, c.props.id]),
+          forEach: new Map([...avail.forEach, [c.props.id, ITERATION_MEMBERS]]),
         };
         return [...sourceErrors, ...recur([c.props.component], innerAvail)];
       },
@@ -358,14 +483,92 @@ function referencesInNode(node: FrameworkNode): string[] {
   }
 }
 
+// loop-aggregate and collect-loop read context.data at the compute node's own
+// data path, under the loop id (formulas.ts), so the loop must have run
+// before the compute node, at the same level, and a collect-loop screen must
+// be one the loop template writes.
+function loopPlacementErrors(
+  formula: Extract<Formula, { type: 'loop-aggregate' | 'collect-loop' }>,
+  template: LoopTemplate | undefined,
+  level: string,
+  context: string,
+): ValidationError[] {
+  if (!template) {
+    return [
+      {
+        code: 'loop-not-completed',
+        category: 'reference',
+        message: `${context} ${formula.type} reads loop "${formula.loopId}", which is not guaranteed to have run before this compute node`,
+      },
+    ];
+  }
+  if (template.level !== level) {
+    return [
+      {
+        code: 'loop-level-mismatch',
+        category: 'reference',
+        message: `${context} ${formula.type} runs at "${level || '(top level)'}" but loop "${formula.loopId}" ran at "${template.level || '(top level)'}"; its data is not under this compute node's data path`,
+      },
+    ];
+  }
+  if (
+    formula.type === 'collect-loop' &&
+    formula.screen !== undefined &&
+    !template.names.has(formula.screen)
+  ) {
+    return [
+      {
+        code: 'unknown-loop-screen',
+        category: 'reference',
+        message: `${context} collect-loop reads screen "${formula.screen}", which loop "${formula.loopId}"'s template does not write`,
+      },
+    ];
+  }
+  return [];
+}
+
 // References can be used in many places in the experiment definition: component
 // props, edge/branch conditions, compute formulas, loop sources. This walk
 // collects which values are in scope at each point and reports references that
 // point to data, loops or for-each ids that aren't guaranteed to be available.
 export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
-  const { nodes, edges, screens = [] } = experiment;
+  const {
+    nodes,
+    edges,
+    screens = [],
+    options: sharedOptions = {},
+  } = experiment;
   const rawErrors: ValidationError[] = [];
   const visitingNow = new Set<string>();
+
+  // The keys a node writes under `namespace`, checked against what earlier
+  // nodes in the same run already wrote.
+  function recordWrites(
+    writer: string,
+    namespace: string,
+    written: string[],
+    available: Available,
+  ): Available {
+    rawErrors.push(
+      ...overwriteErrors(writer, written, available.dataKeys),
+      ...namespaceErrors(
+        writer,
+        namespace,
+        written,
+        available.dataKeys,
+        available.namespaces,
+      ),
+    );
+    return {
+      ...available,
+      dataKeys: new Set([...available.dataKeys, ...written]),
+      namespaces: new Set([...available.namespaces, namespace]),
+    };
+  }
+
+  // Keys a sub-walk added on top of `before`.
+  const newKeys = (before: Available, after: Available) =>
+    new Set([...after.dataKeys].filter((k) => !before.dataKeys.has(k)));
 
   function walkFrom(
     nodeId: string,
@@ -388,23 +591,27 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
   ): Available {
     const available: Available = {
       dataKeys: _available.dataKeys,
+      namespaces: _available.namespaces,
       loops: _available.loops,
+      completedLoops: _available.completedLoops,
       // screenKeys and forEach reference values produced inside a screen (or
       // compute node) or a for-each component, so they reset on each node. $ and
       // # references therefore can only address values from the same screen /
       // compute / for-each, never earlier ones.
       screenKeys: new Set<string>(),
-      forEach: new Set<string>(),
+      forEach: new Map(),
     };
 
     const node = nodes.find((n) => n.id === nodeId);
     if (!node) return available;
 
-    referencesInNode(node).forEach((ref) => {
-      if (!isAvailable(ref, available)) {
-        rawErrors.push(unavailableRefError(ref, `Node "${node.id}"`));
-      }
-    });
+    rawErrors.push(
+      ...referenceErrors(
+        referencesInNode(node),
+        available,
+        `Node "${node.id}"`,
+      ),
+    );
 
     const edgesFrom = edges.filter(isFrom(node));
     const nextSeqId = edgesFrom.find(isSequentialEdge)?.to.split('.')[0];
@@ -426,16 +633,17 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
             ...available,
             screenKeys: new Set(screenDataKeys),
           };
-          rawErrors.push(...referencesInScreen(screen, screenAvailable));
+          rawErrors.push(
+            ...referencesInScreen(screen, screenAvailable, sharedOptions),
+          );
 
           // Downstream nodes can reference this screen's fields as $$prefix.key.
-          const newAvailable: Available = {
-            ...available,
-            dataKeys: new Set([
-              ...available.dataKeys,
-              ...screenDataKeys.map((k) => `${prefix}.${k}`),
-            ]),
-          };
+          const newAvailable = recordWrites(
+            `Screen node "${node.id}"`,
+            prefix,
+            screenDataKeys.map((k) => `${prefix}.${k}`),
+            available,
+          );
 
           if (nextSeqId) return walkFrom(nextSeqId, newAvailable, dataPath);
           return newAvailable;
@@ -455,11 +663,21 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           const results = children.map((child) =>
             walkFrom(child.to, available, childDataPath),
           );
+          rawErrors.push(
+            ...siblingOverwriteErrors(
+              `Randomized path "${node.id}"`,
+              results.map((result) => newKeys(available, result)),
+            ),
+          );
           afterPath = results.reduce<Available>(
             (acc, result) => ({
               ...acc,
               dataKeys: new Set([...acc.dataKeys, ...result.dataKeys]),
-              loops: new Set([...acc.loops, ...result.loops]),
+              namespaces: new Set([...acc.namespaces, ...result.namespaces]),
+              completedLoops: new Map([
+                ...acc.completedLoops,
+                ...result.completedLoops,
+              ]),
             }),
             available,
           );
@@ -489,31 +707,45 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
         // Validate each computation against only the outputs produced so far,
         // then accumulate — computation N cannot reference output N+1. $ refs
         // within a compute node address prior outputs in the same node; $$ refs
-        // address data from earlier nodes.
-        let computeAvailable: Available = available;
+        // address data from earlier nodes. A node's outputs reach context.data
+        // only once every computation has run, so they join $$ after the node.
+        let screenKeys = new Set<string>();
 
         node.props.computations.forEach((computation) => {
-          referencesInFormula(computation.formula).forEach((ref) => {
-            if (!isAvailable(ref, computeAvailable)) {
-              const parsed = parseRef(ref);
-              if (parsed?.prefix === PREFIX.SCREEN) {
-                rawErrors.push({
-                  code: 'unknown-compute-output-reference',
-                  category: 'reference',
-                  message: `Compute "${node.id}" output "${computation.outputKey}" uses "${ref}" but "${parsed.path.split('.')[0]}" is not an output declared earlier in this compute node`,
-                });
-              } else {
-                rawErrors.push(
-                  unavailableRefError(
-                    ref,
-                    `Compute "${node.id}" output "${computation.outputKey}"`,
-                  ),
-                );
-              }
-            }
-          });
-
           const { formula, outputKey } = computation;
+          const context = `Compute "${node.id}" output "${outputKey}"`;
+          referencesInFormula(formula, available.completedLoops).forEach(
+            (group) => {
+              const groupAvailable: Available = {
+                ...available,
+                screenKeys,
+                loops: new Map([...available.loops, ...(group.loops ?? [])]),
+              };
+              group.refs.forEach((ref) => {
+                const error = referenceError(ref, groupAvailable, context);
+                if (!error) return;
+                const parsed = parseRef(ref);
+                if (parsed?.prefix === PREFIX.SCREEN) {
+                  rawErrors.push({
+                    code: 'unknown-compute-output-reference',
+                    category: 'reference',
+                    message: `${context} uses "${ref}" but "${parsed.path.split('.')[0]}" is not an output declared earlier in this compute node`,
+                  });
+                } else if (
+                  parsed?.prefix === PREFIX.DATA &&
+                  parsed.path.startsWith(`${prefix}.`)
+                ) {
+                  rawErrors.push({
+                    ...error,
+                    message: `${context} references "${ref}", an output of this same compute node, which is only written once the node finishes; use "$${parsed.path.slice(prefix.length + 1)}"`,
+                  });
+                } else {
+                  rawErrors.push(error);
+                }
+              });
+            },
+          );
+
           if (
             formula.type === 'loop-aggregate' ||
             formula.type === 'collect-loop'
@@ -527,6 +759,15 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
                 category: 'reference',
                 message: `Compute "${node.id}" output "${outputKey}" ${formula.type} references loop "${formula.loopId}" which is not a loop node in this experiment`,
               });
+            } else {
+              rawErrors.push(
+                ...loopPlacementErrors(
+                  formula,
+                  available.completedLoops.get(formula.loopId),
+                  dataPath.join('.'),
+                  `Compute "${node.id}" output "${outputKey}"`,
+                ),
+              );
             }
           }
 
@@ -548,33 +789,26 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
             });
           }
 
-          computeAvailable = {
-            ...computeAvailable,
-            screenKeys: new Set([
-              ...computeAvailable.screenKeys,
-              computation.outputKey,
-            ]),
-            // Slightly imprecise: this lets later computations reference earlier
-            // outputs via $$ as well as $, but it keeps the implementation simple.
-            dataKeys: new Set([
-              ...computeAvailable.dataKeys,
-              `${prefix}.${computation.outputKey}`,
-            ]),
-          };
+          screenKeys = new Set([...screenKeys, outputKey]);
         });
 
-        if (nextSeqId) return walkFrom(nextSeqId, computeAvailable, dataPath);
-        return computeAvailable;
+        const afterCompute = recordWrites(
+          `Compute node "${node.id}"`,
+          prefix,
+          node.props.computations.map((c) => `${prefix}.${c.outputKey}`),
+          available,
+        );
+        if (nextSeqId) return walkFrom(nextSeqId, afterCompute, dataPath);
+        return afterCompute;
       }
       case 'data': {
         const prefix = [...dataPath, node.id].join('.');
-        const newAvailable: Available = {
-          ...available,
-          dataKeys: new Set([
-            ...available.dataKeys,
-            ...Object.keys(node.props.data).map((k) => `${prefix}.${k}`),
-          ]),
-        };
+        const newAvailable = recordWrites(
+          `Data node "${node.id}"`,
+          prefix,
+          Object.keys(node.props.data).map((k) => `${prefix}.${k}`),
+          available,
+        );
         if (nextSeqId) return walkFrom(nextSeqId, newAvailable, dataPath);
         return newAvailable;
       }
@@ -592,26 +826,72 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
         if (templateEdge) {
           const loopAvailable: Available = {
             ...available,
-            loops: new Set([...available.loops, node.id]),
+            loops: new Map([...available.loops, [node.id, ITERATION_MEMBERS]]),
+          };
+          // Walk the template once per iteration data path and keep what it
+          // wrote, relative to the iteration, for loop-aggregate fields.
+          const template: LoopTemplate = {
+            level: dataPath.join('.'),
+            names: new Set(),
+            keys: new Set(),
+          };
+          const namespaces = new Set(available.namespaces);
+          const walkIteration = (iterationPath: string[]) => {
+            const iterPrefix = `${iterationPath.join('.')}.`;
+            const result = walkFrom(
+              templateEdge.to,
+              loopAvailable,
+              iterationPath,
+            );
+            result.dataKeys.forEach((k) => {
+              if (k.startsWith(iterPrefix)) {
+                template.keys.add(k.slice(iterPrefix.length));
+              }
+            });
+            result.namespaces.forEach((n) => {
+              namespaces.add(n);
+              if (n.startsWith(iterPrefix)) {
+                template.names.add(n.slice(iterPrefix.length).split('.')[0]);
+              }
+            });
+            return result;
           };
           if (node.props.type === 'static') {
             // Walk once per value — the runtime data path is [loopId, value],
             // so each iteration produces distinct $$ keys downstream.
-            const allKeys = new Set(available.dataKeys);
-            node.props.values.forEach((value, index) => {
-              const iterResult = walkFrom(templateEdge.to, loopAvailable, [
-                ...dataPath,
-                node.id,
-                resolveIterKey(value, index, node.props.itemKey),
-              ]);
-              iterResult.dataKeys.forEach((k) => allKeys.add(k));
-            });
-            afterLoop = { ...available, dataKeys: allKeys };
+            const iterationKeys = node.props.values.map((value, index) =>
+              newKeys(
+                loopAvailable,
+                walkIteration([
+                  ...dataPath,
+                  node.id,
+                  resolveIterKey(value, index, node.props.itemKey),
+                ]),
+              ),
+            );
+            rawErrors.push(
+              ...siblingOverwriteErrors(`Loop "${node.id}"`, iterationKeys),
+            );
+            afterLoop = {
+              ...available,
+              dataKeys: new Set([
+                ...available.dataKeys,
+                ...iterationKeys.flatMap((keys) => [...keys]),
+              ]),
+            };
           } else {
             // Dynamic loop: source array unknown at validation time — validate
             // template references but don't carry any keys downstream.
-            walkFrom(templateEdge.to, loopAvailable, [...dataPath, node.id]);
+            walkIteration([...dataPath, node.id]);
           }
+          afterLoop = {
+            ...afterLoop,
+            namespaces,
+            completedLoops: new Map([
+              ...available.completedLoops,
+              [node.id, template],
+            ]),
+          };
         }
         if (nextSeqId) return walkFrom(nextSeqId, afterLoop, dataPath);
         return afterLoop;
@@ -624,9 +904,11 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
 
   const initialAvailable: Available = {
     dataKeys: new Set(),
-    loops: new Set(),
+    namespaces: new Set(),
+    loops: new Map(),
+    completedLoops: new Map(),
     screenKeys: new Set(),
-    forEach: new Set(),
+    forEach: new Map(),
   };
 
   // Walk from every start node. Shared downstream nodes, multiple start nodes,

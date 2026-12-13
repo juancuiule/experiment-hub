@@ -1,3 +1,4 @@
+import { flatMap, Handlers, on } from '../component-walker';
 import { flattenMessages } from '../i18n';
 import { DICTIONARY_TOKEN_RE, TEMPLATE_TOKEN_RE } from '../tokens';
 import { ExperimentFlow, MessageTree } from '../types';
@@ -50,6 +51,23 @@ function dynamicKeyMatcher(key: string): RegExp {
   return new RegExp(`^${pattern}$`);
 }
 
+const labelKeyHandlers: Handlers<string, void> = [
+  on({ componentFamily: 'response' }, (c) => {
+    const options = 'options' in c.props ? c.props.options : undefined;
+    return typeof options === 'object' && !Array.isArray(options)
+      ? [options.labelKey]
+      : [];
+  }),
+  on({ template: 'group' }, (c, _s, recur) => recur(c.props.components, _s)),
+  on({ template: 'conditional' }, (c, _s, recur) => [
+    ...recur([c.props.then], _s),
+    ...(c.props.else ? recur([c.props.else], _s) : []),
+  ]),
+  on({ template: 'for-each' }, (c, _s, recur) =>
+    recur([c.props.component], _s),
+  ),
+];
+
 // Validates i18n dictionary usage:
 // - unknown-dictionary-key: a [[key]] is referenced (in a component prop or
 //   nested inside a message) but defined in no locale.
@@ -65,10 +83,12 @@ export function checkDictionaryReferences(
   const locales = Object.keys(dictionary);
 
   // Flatten each locale's (possibly nested) tree to dotted keys once, up front.
-  const flatByLocale: Record<string, Record<string, string>> =
-    Object.fromEntries(
-      locales.map((locale) => [locale, flattenMessages(dictionary[locale])]),
-    );
+  const flatByLocale: Record<
+    string,
+    Record<string, string>
+  > = Object.fromEntries(
+    locales.map((locale) => [locale, flattenMessages(dictionary[locale])]),
+  );
 
   // Collisions: the same dotted key reached via both a nested path and a flat
   // key. flattenMessages collapses these last-wins, so we inspect raw leaves.
@@ -108,7 +128,10 @@ export function checkDictionaryReferences(
 
   // Defined keys, per locale and unioned.
   const keysByLocale: Record<string, Set<string>> = Object.fromEntries(
-    locales.map((locale) => [locale, new Set(Object.keys(flatByLocale[locale]))]),
+    locales.map((locale) => [
+      locale,
+      new Set(Object.keys(flatByLocale[locale])),
+    ]),
   );
   const allKeys = new Set(
     locales.flatMap((locale) => Object.keys(flatByLocale[locale])),
@@ -138,7 +161,16 @@ export function checkDictionaryReferences(
       message: `Dictionary reference [[${key}]] is not defined in any locale`,
     }));
 
-  const unknownDynamicErrors: ValidationError[] = refs
+  // An options source with a labelKey renders each value v as [[labelKey.v]]
+  // (resolveOptionsSource), the same single-segment shape as a dynamic key.
+  const labelKeyRefs = (flow.screens ?? []).flatMap((screen) =>
+    flatMap(screen.components, undefined, labelKeyHandlers),
+  );
+
+  const unknownDynamicErrors: ValidationError[] = [
+    ...refs,
+    ...labelKeyRefs.map((labelKey) => `${labelKey}.{{$$value}}`),
+  ]
     .filter((key) => key.includes('{{'))
     .filter((key) => {
       const matcher = dynamicKeyMatcher(key);
@@ -154,7 +186,9 @@ export function checkDictionaryReferences(
     });
 
   const mismatchErrors: ValidationError[] = locales.flatMap((locale) => {
-    const missing = [...allKeys].filter((key) => !keysByLocale[locale].has(key));
+    const missing = [...allKeys].filter(
+      (key) => !keysByLocale[locale].has(key),
+    );
     return missing.length === 0
       ? []
       : [

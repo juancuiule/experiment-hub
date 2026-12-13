@@ -7,7 +7,6 @@ import {
 } from '../nodes';
 import { ExperimentFlow } from '../types';
 import { ValidationError } from './types';
-import { validateConditionStructure } from './validate-condition-structure';
 
 function validateChildContainer<N extends BranchNode | ForkNode>(
   nodes: FrameworkNode[],
@@ -162,6 +161,28 @@ function checkLoopNodes(nodes: FrameworkNode[]): ValidationError[] {
   return errors;
 }
 
+// selectForkByWeight (flow/graph.ts) draws against the sum of weights: a zero
+// or negative weight distorts every arm's odds, and a non-finite one breaks
+// the draw (NaN always falls through to the last fork).
+function checkForkWeights(nodes: FrameworkNode[]): ValidationError[] {
+  return nodes
+    .filter((n): n is ForkNode => n.type === 'fork')
+    .flatMap((node) =>
+      node.props.forks
+        .filter(
+          (f) =>
+            f.weight !== undefined &&
+            !(Number.isFinite(f.weight) && f.weight > 0),
+        )
+        .map((f) => ({
+          code: 'invalid-fork-weight',
+          category: 'fork' as const,
+          nodeType: 'fork' as const,
+          message: `Fork node "${node.id}" gives fork "${f.id}" weight ${f.weight}, but a weight must be a positive finite number (omit it for 1)`,
+        })),
+    );
+}
+
 const REQUIRE_AT_LEAST_ONE: FrameworkNode['type'][] = ['start', 'end'];
 
 export function checkNodes({ nodes }: ExperimentFlow): ValidationError[] {
@@ -201,14 +222,6 @@ export function checkNodes({ nodes }: ExperimentFlow): ValidationError[] {
     'branches',
   );
 
-  nodes
-    .filter((n): n is BranchNode => n.type === 'branch')
-    .forEach((branchNode) => {
-      branchNode.props.branches.forEach((branch) => {
-        errors.push(...validateConditionStructure(branch.config, 'branch'));
-      });
-    });
-
   const forkErrors = validateChildContainer<ForkNode>(
     nodes,
     'fork',
@@ -220,6 +233,7 @@ export function checkNodes({ nodes }: ExperimentFlow): ValidationError[] {
   errors.push(
     ...branchErrors,
     ...forkErrors,
+    ...checkForkWeights(nodes),
     ...checkComputeNodes(nodes),
     ...checkLoopNodes(nodes),
   );

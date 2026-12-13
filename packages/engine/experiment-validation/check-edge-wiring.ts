@@ -56,6 +56,7 @@ const WITH_OPTIONAL_SEQUENTIAL: FrameworkNode['type'][] = [
   'checkpoint',
   'screen',
   'compute',
+  'data',
   'path',
   'loop',
 ];

@@ -2774,7 +2774,16 @@ describe('compute node — loop-aggregate formula validation', () => {
             },
           ],
         },
-        { slug: 'trial', components: [] },
+        {
+          slug: 'trial',
+          components: [
+            {
+              componentFamily: 'response',
+              template: 'text-input',
+              props: { dataKey: 'answer', label: 'Answer' },
+            },
+          ],
+        },
         { slug: 'end', components: [] },
       ],
     };
@@ -3633,3 +3642,827 @@ describe('dictionary (i18n) references', () => {
   });
 });
 
+
+// ─── Issue #120: gaps between validation and runtime ────────────────────────
+
+// start → ...middle → end, chained with sequential edges.
+function linear(
+  middle: ExperimentFlow['nodes'],
+  screens: ExperimentFlow['screens'] = [],
+  extra: Partial<ExperimentFlow> = {},
+): ExperimentFlow {
+  const nodes = [start, ...middle, end];
+  return {
+    nodes,
+    edges: nodes.slice(1).map((n, i) => seq(nodes[i].id, n.id)),
+    screens,
+    ...extra,
+  };
+}
+
+const numberField = (dataKey: string) => ({
+  componentFamily: 'response' as const,
+  template: 'numeric-input' as const,
+  props: { dataKey, label: dataKey },
+});
+
+describe('count formula @current', () => {
+  it('accepts @current in count.where', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          {
+            outputKey: 'high',
+            formula: {
+              type: 'count',
+              inputs: ['$$q.a', '$$q.b'],
+              where: {
+                type: 'simple',
+                operator: 'gte',
+                dataKey: '@current',
+                value: 3,
+              },
+            },
+          },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a'), numberField('b')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
+
+const richText = (content: string) => ({
+  componentFamily: 'content' as const,
+  template: 'rich-text' as const,
+  props: { content },
+});
+
+const radio = (dataKey: string, options: any, extra: object = {}) => ({
+  componentFamily: 'response' as const,
+  template: 'radio' as const,
+  props: { dataKey, label: dataKey, options, ...extra },
+});
+
+// start → s-q (slug q, fields a, b) → L (static loop over a/b, template
+// screen "trial" with field "answer") → c → end
+function loopThenCompute(
+  computations: any[],
+  trialComponents: any[] = [numberField('answer')],
+): ExperimentFlow {
+  return {
+    nodes: [
+      start,
+      makeScreen('s-q', 'q'),
+      {
+        id: 'L',
+        type: 'loop',
+        props: { type: 'static', values: ['x', 'y'] },
+      },
+      makeScreen('s-t', 'trial'),
+      makeCompute('c', computations),
+      end,
+    ],
+    edges: [
+      seq('start', 's-q'),
+      seq('s-q', 'L'),
+      { type: 'loop-template', from: 'L', to: 's-t' },
+      seq('L', 'c'),
+      seq('c', 'end'),
+    ],
+    screens: [
+      { slug: 'q', components: [numberField('a'), numberField('b')] },
+      { slug: 'trial', components: trialComponents },
+    ],
+  };
+}
+
+describe('references in conditions outside branch nodes', () => {
+  const conditional = (dataKey: `$${string}`) => ({
+    componentFamily: 'control' as const,
+    template: 'conditional' as const,
+    props: {
+      if: {
+        type: 'simple' as const,
+        operator: 'eq' as const,
+        dataKey,
+        value: 'y',
+      },
+      then: richText('shown'),
+    },
+  });
+
+  it('accepts a conditional component reading a field of its own screen', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [numberField('a'), conditional('$a')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports a conditional component reading data that is never written', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [conditional('$$nowhere.a')] }],
+    );
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+
+  it('reports a loop-aggregate where reading data that is never written', () => {
+    const flow = loopThenCompute([
+      {
+        outputKey: 'n',
+        formula: {
+          type: 'loop-aggregate',
+          loopId: 'L',
+          op: 'count',
+          where: {
+            type: 'simple',
+            operator: 'eq',
+            dataKey: '@L.trial.answer',
+            value: '$$nowhere.a',
+          },
+        },
+      },
+    ]);
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+});
+
+describe('references in every interpolated text prop', () => {
+  const accordion = (title: string, body: string) => ({
+    componentFamily: 'content' as const,
+    template: 'accordion' as const,
+    props: { title, body },
+  });
+
+  const onScreen = (component: any) =>
+    linear(
+      [makeScreen('s-q', 'q'), makeScreen('s-r', 'r')],
+      [
+        { slug: 'q', components: [numberField('a')] },
+        { slug: 'r', components: [component] },
+      ],
+    );
+
+  it('accepts available references in accordion title and body', () => {
+    const flow = onScreen(accordion('{{$$q.a}}', 'Body {{$$q.a}}'));
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it.each([
+    ['accordion title', accordion('{{$$nowhere.a}}', 'body')],
+    ['accordion body', accordion('title', '{{$$nowhere.a}}')],
+    [
+      'labelTooltip',
+      {
+        ...numberField('b'),
+        props: { ...numberField('b').props, labelTooltip: '{{$$nowhere.a}}' },
+      },
+    ],
+    ['option label', radio('b', [{ label: '{{$$nowhere.a}}', value: '1' }])],
+    [
+      'option tooltip',
+      radio('b', [{ label: 'One', value: '1', tooltip: '{{$$nowhere.a}}' }]),
+    ],
+    ['options reference', radio('b', '$$nowhere.list')],
+    [
+      'options source',
+      radio('b', { source: '$$nowhere.list', labelKey: 'drugs' }),
+    ],
+  ])('reports an unavailable reference in the %s', (_where, component) => {
+    expect(codes(onScreen(component))).toContain('unavailable-reference');
+  });
+
+  it('reports a bare $$ token in an accordion body', () => {
+    const flow = onScreen(accordion('title', 'You said $$q.a'));
+    expect(codes(flow)).toContain('unwrapped-token');
+  });
+
+  it('reports an options labelKey with no dictionary entries under it', () => {
+    const flow = onScreen(radio('b', { source: '$$q.a', labelKey: 'drugs' }));
+    expect(codes(flow)).toContain('unknown-dictionary-key');
+
+    const defined = onScreen(
+      radio('b', { source: '$$q.a', labelKey: 'drugs' }),
+    );
+    defined.dictionary = { es: { drugs: { lsd: 'LSD' } } };
+    expect(codes(defined)).not.toContain('unknown-dictionary-key');
+  });
+});
+
+describe('compute outputs inside their own node', () => {
+  it('reports a $$ reference to an earlier output of the same node', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          { outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } },
+          {
+            outputKey: 'again',
+            formula: { type: 'sum', inputs: ['$$c.total'] },
+          },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a')] }],
+    );
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+
+  it('accepts the same output through $', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          { outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } },
+          { outputKey: 'again', formula: { type: 'sum', inputs: ['$total'] } },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
+
+describe('unwrapped tokens next to wrapped ones', () => {
+  it('reports a bare $$ token even when the text also has a wrapped one', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q'), makeScreen('s-r', 'r')],
+      [
+        { slug: 'q', components: [numberField('a'), numberField('b')] },
+        { slug: 'r', components: [richText('Hi {{$$q.a}}, $$q.b')] },
+      ],
+    );
+    expect(codes(flow)).toContain('unwrapped-token');
+  });
+});
+
+describe('iteration references name a real member', () => {
+  const forEach = (inner: any) => ({
+    componentFamily: 'control' as const,
+    template: 'for-each' as const,
+    props: {
+      type: 'static' as const,
+      values: ['x', 'y'],
+      id: 'fe',
+      component: inner,
+    },
+  });
+
+  it('accepts @loop.value, @loop.value.prop and @loop.index', () => {
+    const flow = loopThenCompute(
+      [],
+      [richText('{{@L.value}} {{@L.value.name}} {{@L.index}}')],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports @loop.<anything else>', () => {
+    const flow = loopThenCompute([], [richText('{{@L.answer}}')]);
+    expect(codes(flow)).toContain('invalid-iteration-reference');
+  });
+
+  it('accepts #fe.value and #fe.index, and reports #fe.<anything else>', () => {
+    const ok = linear(
+      [makeScreen('s-q', 'q')],
+      [
+        {
+          slug: 'q',
+          components: [forEach(richText('{{#fe.value}} {{#fe.index}}'))],
+        },
+      ],
+    );
+    expect(validateExperiment(ok)).toEqual([]);
+
+    const bad = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [forEach(richText('{{#fe.label}}'))] }],
+    );
+    expect(codes(bad)).toContain('invalid-iteration-reference');
+  });
+
+  it('accepts loop-aggregate fields collected in the loop template, and reports others', () => {
+    const aggregate = (field: string) => [
+      {
+        outputKey: 'total',
+        formula: { type: 'loop-aggregate', loopId: 'L', op: 'sum', field },
+      },
+    ];
+    expect(
+      validateExperiment(loopThenCompute(aggregate('@L.trial.answer'))),
+    ).toEqual([]);
+    expect(codes(loopThenCompute(aggregate('@L.trial.nope')))).toContain(
+      'invalid-iteration-reference',
+    );
+  });
+});
+
+describe('data written twice in one run', () => {
+  const qScreen = { slug: 'q', components: [numberField('a')] };
+
+  function severityOf(flow: ExperimentFlow, code: string) {
+    return validateExperiment(flow).find((e) => e.code === code)?.severity;
+  }
+
+  it('reports two screen nodes with the same slug at the same level', () => {
+    const flow = linear([makeScreen('s1', 'q'), makeScreen('s2', 'q')], [qScreen]);
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a compute output that lands on a screen field', () => {
+    const flow = linear(
+      [
+        makeScreen('s1', 'q'),
+        makeCompute('q', [{ outputKey: 'a', formula: { type: 'sum', inputs: ['$$q.a'] } }]),
+      ],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a data node key that lands on a screen field', () => {
+    const flow = linear(
+      [makeScreen('s1', 'q'), { id: 'q', type: 'data', props: { name: 'q', data: { a: 1 } } }],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('warns when a compute node shares a screen namespace without overlapping keys', () => {
+    const flow = linear(
+      [
+        makeScreen('s1', 'q'),
+        makeCompute('q', [{ outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } }]),
+      ],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-namespace-collision');
+    expect(codes(flow)).not.toContain('data-overwrite');
+    expect(severityOf(flow, 'data-namespace-collision')).toBe('warning');
+  });
+
+  it('accepts the same slug at different levels', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeScreen('s1', 'q'),
+        { id: 'p', type: 'path', props: { name: 'p' } },
+        makeScreen('s2', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 's1'),
+        seq('s1', 'p'),
+        { type: 'path-contains', from: 'p', to: 's2', order: 0 },
+        seq('p', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('accepts the same slug on mutually exclusive branch arms', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeScreen('s1', 'q'),
+        {
+          id: 'b',
+          type: 'branch',
+          props: {
+            name: 'b',
+            branches: [
+              {
+                id: 'yes',
+                name: 'yes',
+                config: { type: 'simple', operator: 'eq', dataKey: '$$q.a', value: 1 },
+              },
+            ],
+          },
+        },
+        makeScreen('sA', 'r'),
+        makeScreen('sB', 'r'),
+        end,
+      ],
+      edges: [
+        seq('start', 's1'),
+        seq('s1', 'b'),
+        { type: 'branch-condition', from: 'b.yes', to: 'sA' },
+        { type: 'branch-default', from: 'b', to: 'sB' },
+        seq('sA', 'end'),
+        seq('sB', 'end'),
+      ],
+      screens: [qScreen, { slug: 'r', components: [numberField('x')] }],
+    };
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports randomized path children that write the same keys', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'p', type: 'path', props: { name: 'p', randomized: true } },
+        makeScreen('s1', 'q'),
+        makeScreen('s2', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 'p'),
+        { type: 'path-contains', from: 'p', to: 's1', order: 0 },
+        { type: 'path-contains', from: 'p', to: 's2', order: 1 },
+        seq('p', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a static loop whose values share an iteration key', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'x'] } },
+        makeScreen('s1', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 'L'),
+        { type: 'loop-template', from: 'L', to: 's1' },
+        seq('L', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+});
+
+describe('loop-aggregate and collect-loop placement', () => {
+  const count = { outputKey: 'n', formula: { type: 'loop-aggregate', loopId: 'L', op: 'count' } };
+  const collect = (screen: string) => ({
+    outputKey: 'all',
+    formula: { type: 'collect-loop', loopId: 'L', screen },
+  });
+
+  it('accepts a compute that runs after its loop at the same level', () => {
+    expect(validateExperiment(loopThenCompute([count, collect('trial')]))).toEqual([]);
+  });
+
+  it('reports a compute that runs before its loop', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeCompute('c', [count]),
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'y'] } },
+        makeScreen('s-t', 'trial'),
+        end,
+      ],
+      edges: [
+        seq('start', 'c'),
+        seq('c', 'L'),
+        { type: 'loop-template', from: 'L', to: 's-t' },
+        seq('L', 'end'),
+      ],
+      screens: [{ slug: 'trial', components: [numberField('answer')] }],
+    };
+    expect(codes(flow)).toContain('loop-not-completed');
+  });
+
+  it('reports a compute outside the path its loop ran in', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'p', type: 'path', props: { name: 'p' } },
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'y'] } },
+        makeScreen('s-t', 'trial'),
+        makeCompute('c', [count]),
+        end,
+      ],
+      edges: [
+        seq('start', 'p'),
+        { type: 'path-contains', from: 'p', to: 'L', order: 0 },
+        { type: 'loop-template', from: 'L', to: 's-t' },
+        seq('p', 'c'),
+        seq('c', 'end'),
+      ],
+      screens: [{ slug: 'trial', components: [numberField('answer')] }],
+    };
+    expect(codes(flow)).toContain('loop-level-mismatch');
+  });
+
+  it('reports a collect-loop screen that is not in the loop template', () => {
+    expect(codes(loopThenCompute([collect('nope')]))).toContain('unknown-loop-screen');
+  });
+});
+
+describe('condition structure everywhere a condition is evaluated', () => {
+  const emptyAnd = { type: 'and' as const, conditions: [] };
+
+  it('reports an empty and/or in a conditional component', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [
+        {
+          slug: 'q',
+          components: [
+            {
+              componentFamily: 'control',
+              template: 'conditional',
+              props: { if: emptyAnd, then: richText('shown') },
+            },
+          ],
+        },
+      ],
+    );
+    expect(codes(flow)).toContain('condition-empty');
+  });
+
+  it.each([
+    ['count where', { type: 'count', inputs: ['$$q.a'], where: emptyAnd }],
+    [
+      'conditional formula',
+      { type: 'conditional', condition: { type: 'or', conditions: [] }, then: 1, else: 0 },
+    ],
+    [
+      'loop-aggregate where',
+      { type: 'loop-aggregate', loopId: 'L', op: 'count', where: emptyAnd },
+    ],
+  ])('reports an empty and/or in a %s', (_where, formula) => {
+    const flow = loopThenCompute([{ outputKey: 'x', formula }]);
+    expect(codes(flow)).toContain('condition-empty');
+  });
+});
+
+describe('response dataKeys within one screen', () => {
+  const button = (dataKey: string) => ({
+    componentFamily: 'layout' as const,
+    template: 'button' as const,
+    props: { text: 'Go', payload: { dataKey, value: 1 } },
+  });
+  const conditional = (then: any, otherwise?: any) => ({
+    componentFamily: 'control' as const,
+    template: 'conditional' as const,
+    props: {
+      if: { type: 'simple' as const, operator: 'eq' as const, dataKey: '$a' as const, value: 1 },
+      then,
+      ...(otherwise ? { else: otherwise } : {}),
+    },
+  });
+  const onScreen = (components: any[]) =>
+    linear([makeScreen('s-q', 'q')], [{ slug: 'q', components }]);
+
+  it('reports two response components with the same dataKey', () => {
+    expect(codes(onScreen([numberField('a'), numberField('a')]))).toContain(
+      'duplicate-data-key',
+    );
+  });
+
+  it('accepts a button payload that overrides a response field', () => {
+    expect(validateExperiment(onScreen([numberField('a'), button('a')]))).toEqual(
+      [],
+    );
+  });
+
+  it('reports a field inside a conditional that repeats a field outside it', () => {
+    expect(
+      codes(onScreen([numberField('a'), numberField('b'), conditional(numberField('b'))])),
+    ).toContain('duplicate-data-key');
+  });
+
+  it('accepts the same dataKey on the two arms of one conditional', () => {
+    const flow = onScreen([
+      numberField('a'),
+      conditional(numberField('b'), numberField('b')),
+    ]);
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports a static for-each whose iterations share a dataKey', () => {
+    const forEach = (dataKey: string) => ({
+      componentFamily: 'control' as const,
+      template: 'for-each' as const,
+      props: { type: 'static' as const, values: ['x', 'y'], id: 'fe', component: numberField(dataKey) },
+    });
+    expect(codes(onScreen([forEach('same')]))).toContain('duplicate-data-key');
+    expect(validateExperiment(onScreen([forEach('v-{{#fe.value}}')]))).toEqual([]);
+  });
+});
+
+describe('fork weights', () => {
+  function forkFlow(weights: Array<number | undefined>): ExperimentFlow {
+    const forks = weights.map((weight, i) => ({ id: `f${i}`, name: `f${i}`, weight }));
+    return {
+      nodes: [
+        start,
+        { id: 'fork', type: 'fork', props: { name: 'fork', forks } },
+        ...forks.map((f) => makeScreen(`s-${f.id}`, 'arm')),
+        end,
+      ],
+      edges: [
+        seq('start', 'fork'),
+        ...forks.map((f) => ({ type: 'fork-edge' as const, from: `fork.${f.id}` as const, to: `s-${f.id}` })),
+        ...forks.map((f) => seq(`s-${f.id}`, 'end')),
+      ],
+      screens: [{ slug: 'arm', components: [] }],
+    };
+  }
+
+  it('accepts positive and omitted weights', () => {
+    expect(validateExperiment(forkFlow([2, undefined]))).toEqual([]);
+  });
+
+  it.each([0, -1, NaN, Infinity])('reports weight %s', (weight) => {
+    expect(codes(forkFlow([1, weight]))).toContain('invalid-fork-weight');
+  });
+});
+
+describe('start node selection', () => {
+  const withParam = (id: string, key: string, value: string) => ({
+    id,
+    type: 'start' as const,
+    props: { name: id, param: { key, value } },
+  });
+
+  function startsFlow(starts: ExperimentFlow['nodes']): ExperimentFlow {
+    return {
+      nodes: [...starts, makeScreen('s1', 'welcome'), end],
+      edges: [...starts.map((s) => seq(s.id, 's1')), seq('s1', 'end')],
+      screens: [{ slug: 'welcome', components: [] }],
+    };
+  }
+
+  it('accepts a default start followed by starts with distinct params', () => {
+    const flow = startsFlow([
+      start,
+      withParam('a', 'condition', 'A'),
+      withParam('b', 'condition', 'B'),
+    ]);
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it.each([
+    ['two starts with the same param', [withParam('a', 'c', 'A'), withParam('b', 'c', 'A')]],
+    ['two starts without a param', [start, { ...start, id: 'start2' }]],
+    ['a param-less start after a param start', [withParam('a', 'c', 'A'), start]],
+    ['a start after a wildcard on the same key', [withParam('a', 'c', ''), withParam('b', 'c', 'B')]],
+  ])('reports %s', (_case, starts) => {
+    expect(codes(startsFlow(starts))).toContain('unreachable-start');
+  });
+});
+
+describe('data node termination', () => {
+  it('reports a top-level data node with no sequential edge', () => {
+    const flow: ExperimentFlow = {
+      nodes: [start, { id: 'd', type: 'data', props: { name: 'd', data: { x: 1 } } }, end],
+      edges: [seq('start', 'd')],
+    };
+    expect(codes(flow)).toContain('missing-edge');
+  });
+});
+
+describe('config shape', () => {
+  const shapeCodes = (input: unknown) => validateExperiment(input as any).map((e) => e.code);
+
+  it.each([
+    ['a non-object config', 'nope'],
+    ['nodes that are not an array', { nodes: {}, edges: [] }],
+    [
+      'a branch node without branches',
+      linear([{ id: 'b', type: 'branch', props: { name: 'b' } } as any]),
+    ],
+    [
+      'an edge without a target',
+      { ...minimalFlow, edges: [...minimalFlow.edges, { type: 'sequential', from: 's1' }] },
+    ],
+    ['an unknown node type', linear([{ id: 'x', type: 'teleport' } as any])],
+    [
+      'a radio without options',
+      linear([makeScreen('s-q', 'q')], [
+        {
+          slug: 'q',
+          components: [
+            { componentFamily: 'response', template: 'radio', props: { dataKey: 'a', label: 'A' } } as any,
+          ],
+        },
+      ]),
+    ],
+    [
+      'an unknown component template',
+      linear([makeScreen('s-q', 'q')], [
+        { slug: 'q', components: [{ componentFamily: 'content', template: 'marquee', props: {} } as any] },
+      ]),
+    ],
+    [
+      'a condition without a dataKey',
+      linear([makeScreen('s-q', 'q')], [
+        {
+          slug: 'q',
+          components: [
+            {
+              componentFamily: 'control',
+              template: 'conditional',
+              props: { if: { type: 'simple', operator: 'eq', value: 1 }, then: richText('x') },
+            } as any,
+          ],
+        },
+      ]),
+    ],
+    [
+      'a loop-aggregate sum without a field',
+      loopThenCompute([
+        { outputKey: 'x', formula: { type: 'loop-aggregate', loopId: 'L', op: 'sum' } },
+      ]),
+    ],
+  ])('reports %s as invalid-shape instead of throwing', (_case, input) => {
+    expect(() => validateExperiment(input as any)).not.toThrow();
+    expect(shapeCodes(input)).toContain('invalid-shape');
+  });
+
+  it('names where the shape is wrong', () => {
+    const flow = linear([{ id: 'b', type: 'branch', props: { name: 'b' } } as any]);
+    expect(messages(flow).join('\n')).toContain('nodes[1].props.branches');
+  });
+
+  it('ignores keys the model does not define', () => {
+    const flow = { ...minimalFlow, editor: { zoom: 2 } } as ExperimentFlow;
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
+
+describe('response component props', () => {
+  const response = (template: string, props: object) => ({
+    componentFamily: 'response' as const,
+    template,
+    props: { dataKey: 'a', label: 'A', ...props },
+  });
+  const onScreen = (component: any, extra: Partial<ExperimentFlow> = {}) =>
+    linear([makeScreen('s-q', 'q')], [{ slug: 'q', components: [component] }], extra);
+  const issues = (component: any, extra?: Partial<ExperimentFlow>) =>
+    validateExperiment(onScreen(component, extra));
+  const opts = (...values: string[]) => values.map((value) => ({ label: value, value }));
+
+  it('accepts well-formed props', () => {
+    for (const component of [
+      response('slider', { min: 1, max: 7, defaultValue: 4 }),
+      response('range-slider', { min: 0, max: 10, defaultValue: [2, 8] }),
+      response('numeric-input', { min: 3, max: 3, defaultValue: 3 }),
+      response('checkboxes', { options: opts('x', 'y', 'z'), min: 1, max: 3 }),
+      response('text-input', { minLength: { value: 2 }, maxLength: { value: 5 }, pattern: { value: '^[a-z]+$' } }),
+      response('likert-scale', { options: [{ value: '1' }, { value: '2' }] }),
+    ]) {
+      expect(issues(component)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['slider min above max', response('slider', { min: 5, max: 1 })],
+    ['slider min equal to max', response('slider', { min: 5, max: 5 })],
+    ['slider min above the default max', response('slider', { min: 200 })],
+    ['range-slider min equal to max', response('range-slider', { min: 3, max: 3 })],
+    ['numeric-input min above max', response('numeric-input', { min: 5, max: 1 })],
+    ['checkboxes min above max', response('checkboxes', { options: opts('x', 'y', 'z'), min: 3, max: 2 })],
+    ['text minLength above maxLength', response('text-area', { minLength: { value: 9 }, maxLength: { value: 3 } })],
+  ])('reports invalid-range for %s', (_case, component) => {
+    expect(issues(component).map((e) => e.code)).toContain('invalid-range');
+  });
+
+  it.each([
+    ['slider', response('slider', { defaultValue: 150 })],
+    ['numeric-input', response('numeric-input', { min: 0, max: 10, defaultValue: -1 })],
+    ['range-slider', response('range-slider', { min: 0, max: 10, defaultValue: [2, 20] })],
+  ])('warns when a %s default is out of range', (_case, component) => {
+    const issue = issues(component).find((e) => e.code === 'default-out-of-range');
+    expect(issue?.severity).toBe('warning');
+  });
+
+  it('reports a checkboxes min larger than its option count', () => {
+    const component = response('checkboxes', { options: opts('x', 'y'), min: 3 });
+    expect(issues(component).map((e) => e.code)).toContain('min-selection-exceeds-options');
+  });
+
+  it('warns about a checkboxes max larger than its option count', () => {
+    const component = response('checkboxes', { options: opts('x', 'y'), max: 3 });
+    const issue = issues(component).find((e) => e.code === 'max-selection-exceeds-options');
+    expect(issue?.severity).toBe('warning');
+  });
+
+  it('reports a pattern that is not a valid regular expression', () => {
+    const component = response('text-input', { pattern: { value: '([a-z' } });
+    expect(issues(component).map((e) => e.code)).toContain('invalid-pattern');
+  });
+
+  it.each([
+    ['radio', response('radio', { options: opts('x', 'x') }), {}],
+    ['likert-scale', response('likert-scale', { options: [{ value: '1' }, { value: '1' }] }), {}],
+    ['shared option set', response('dropdown', { options: '%set' }), { options: { set: opts('x', 'x') } }],
+  ])('reports duplicate option values in a %s', (_case, component, extra) => {
+    expect(issues(component, extra).map((e) => e.code)).toContain('duplicate-option-value');
+  });
+
+  it.each([
+    ['radio', response('radio', { options: [] }), {}],
+    ['shared option set', response('dropdown', { options: '%set' }), { options: { set: [] } }],
+  ])('reports an empty option list in a %s', (_case, component, extra) => {
+    expect(issues(component, extra).map((e) => e.code)).toContain('empty-options');
+  });
+});
