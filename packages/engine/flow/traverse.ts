@@ -220,37 +220,18 @@ async function enterStep(step: FlowStep): Promise<Moved> {
       { loops: { [node.id]: { order, values } } },
     );
 
-    // On first entry, reinitialize innerState with the updated context so nested
-    // loops can correctly resolve their own dataKey against this loop's current item.
-    // Then recursively call enterStep on it so nested loops also inject their
-    // current item into context (otherwise loopData for the inner loop is never set).
-    const freshInnerState =
-      index === 0
-        ? initialState(step.experiment, contextWithItem, template)
-        : step.state.innerState;
-
+    // Initialize the template with the item in context so nested loops resolve
+    // their own dataKey against this loop's current item, and enter it so they
+    // inject their own current item too.
     const innerStep = await enterStep({
-      state: freshInnerState,
+      state: initialState(step.experiment, contextWithItem, template),
       experiment: step.experiment,
       context: contextWithItem,
       dataPath: step.dataPath,
       handlers: step.handlers,
     });
 
-    if (innerStep.state.type === 'end') {
-      return { ...step, state: innerStep.state, context: innerStep.context };
-    }
-
-    return {
-      ...step,
-      state: {
-        ...step.state,
-        values,
-        innerState:
-          innerStep.state.type === 'exit' ? { type: 'end' } : innerStep.state,
-      },
-      context: innerStep.context,
-    };
+    return settleLoop({ ...step, state: { ...step.state, values } }, innerStep);
   }
   if (step.state.type === 'in-path') {
     const { node, children, innerState } = step.state;
@@ -639,92 +620,73 @@ async function traverseInLoop(
   step: FlowStep<InLoopState>,
   data: ContextData,
 ): Promise<Moved> {
-  const { state, experiment, context } = step;
-
-  // __currentItem is already in context, injected by autoTraverse on entry
-  // and updated here whenever advancing to the next iteration
-  const iterKey = resolveIterKey(
-    state.values[state.index],
-    state.index,
-    state.node.props.itemKey,
-  );
-  const { state: nInnerState, context: nContext } = await advance(
+  const { state } = step;
+  const inner = await advance(
     {
       state: state.innerState,
-      experiment,
-      context,
-      dataPath: [...(step.dataPath ?? []), state.node.id, iterKey],
+      experiment: step.experiment,
+      context: step.context,
+      dataPath: iterationPath(step, state.index),
       handlers: step.handlers,
     },
     data,
   );
+  return settleLoop(step, inner);
+}
 
-  if (nInnerState.type === 'end') {
-    return { ...step, state: nInnerState, context: nContext };
+// Settles a loop after its current iteration moved to `inner`: rests on the
+// iteration's new state, enters the following iterations while they exit
+// without resting, leaves the loop after the last one, and ends the run when
+// an iteration reached an end node.
+async function settleLoop(
+  step: FlowStep<InLoopState>,
+  inner: Moved,
+): Promise<Moved> {
+  const { state, experiment, handlers } = step;
+  let current = inner;
+  let index = state.index;
+
+  while (current.state.type === 'exit') {
+    index += 1;
+    if (index >= state.values.length) {
+      return exitToNextNode(
+        experiment,
+        current.context,
+        state.node.id,
+        step.dataPath ?? [],
+        handlers,
+      );
+    }
+    const context = withCurrentItem(
+      current.context,
+      state.node.id,
+      state.values,
+      index,
+    );
+    current = await enterStep({
+      state: initialState(experiment, context, state.template),
+      experiment,
+      context,
+      dataPath: iterationPath(step, index),
+      handlers,
+    });
   }
 
-  if (nInnerState.type === 'exit') {
-    const nextIteration = state.index + 1;
-    if (nextIteration < state.values.length) {
-      const contextWithNextItem = withCurrentItem(
-        nContext,
-        state.node.id,
-        state.values,
-        nextIteration,
-      );
-      const nextInnerState = initialState(
-        experiment,
-        contextWithNextItem,
-        state.template,
-      );
-      const nextIterKey = resolveIterKey(
-        state.values[nextIteration],
-        nextIteration,
-        state.node.props.itemKey,
-      );
-      const innerStep = await enterStep({
-        state: nextInnerState,
-        experiment,
-        context: contextWithNextItem,
-        dataPath: [...(step.dataPath ?? []), state.node.id, nextIterKey],
-        handlers: step.handlers,
-      });
-      if (innerStep.state.type === 'end') {
-        return { ...step, state: innerStep.state, context: innerStep.context };
-      }
-      return {
-        experiment,
-        state: {
-          ...state,
-          index: nextIteration,
-          innerState:
-            innerStep.state.type === 'exit'
-              ? { type: 'end' }
-              : innerStep.state,
-        },
-        context: innerStep.context,
-        dataPath: step.dataPath,
-        handlers: step.handlers,
-      };
-    }
-
-    // Clear currentItem when exiting the loop
-    return exitToNextNode(
-      experiment,
-      nContext,
-      state.node.id,
-      step.dataPath ?? [],
-      step.handlers,
-    );
+  if (current.state.type === 'end') {
+    return { ...step, state: current.state, context: current.context };
   }
 
   return {
-    experiment,
-    state: { ...state, innerState: nInnerState },
-    context: nContext,
-    dataPath: step.dataPath,
-    handlers: step.handlers,
+    ...step,
+    state: { ...state, index, innerState: current.state },
+    context: current.context,
   };
+}
+
+function iterationPath(step: FlowStep<InLoopState>, index: number): string[] {
+  const { node, values } = step.state;
+  const iterKey = resolveIterKey(values[index], index, node.props.itemKey);
+  return [...(step.dataPath ?? []), node.id, iterKey];
 }
 
 // Curried helper for .then()-based chaining:
