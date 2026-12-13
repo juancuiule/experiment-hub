@@ -9,6 +9,7 @@ import { checkReferences } from './check-references';
 import { checkSharedOptionReferences } from './check-shared-option-references';
 import { checkForeachRandomization } from './check-foreach-randomization';
 import { checkDictionaryReferences } from './check-dictionary-references';
+import { checkComponentProps } from './check-component-props';
 import { checkConditions } from './check-conditions';
 import { checkScreenDataKeys } from './check-screen-data-keys';
 import { checkStartNodes } from './check-start-nodes';
@@ -31,6 +32,7 @@ export function validateExperiment(input: unknown): ValidationError[] {
     ...checkCycles(flow),
     ...checkScreenDefinitions(flow),
     ...checkScreenDataKeys(flow),
+    ...checkComponentProps(flow),
     ...checkEdgeWiring(flow),
     ...checkUnreachableNodes(flow),
     ...checkReferences(flow),
