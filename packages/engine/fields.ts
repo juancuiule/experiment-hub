@@ -2,7 +2,7 @@ import { ScreenComponent } from './components';
 import { ForEachComponent } from './components/control';
 import { ButtonComponent } from './components/layout';
 import { hasRandomizedOptions, ResponseComponent } from './components/response';
-import { Condition, resolveCondition } from './conditions';
+import { Condition } from './conditions';
 import { flatMap, Handlers, on } from './component-walker';
 import { mergeContext } from './flow';
 import { getValue, resolveValuesInString } from './resolve';
@@ -14,15 +14,21 @@ export type ForEachMeta = {
   dataKey: `${RefPrefix}${string}`;
 };
 
+// The items of the static for-eaches around a field, by for-each id.
+export type ForeachItems = NonNullable<
+  NonNullable<Context['screenData']>['foreachData']
+>;
+
 /**
- * A field whose key and gate are fully resolved at collection time.
- * Consumers use `key` directly and call `evaluateCondition(gate, …)` —
- * no resolution step needed.
+ * A field whose key is fully resolved at collection time. Its gate is left
+ * as authored: consumers resolve it when they evaluate it, with `foreachData`
+ * bound, so references read the submitted answers and resolve exactly once.
  */
 export type StaticField = {
   kind: 'static';
   key: string;
   gate: Condition | null;
+  foreachData?: ForeachItems;
   /** The component this field collects, OR the marker "order" if this is
    *  the :order companion of a randomized response. */
   source:
@@ -33,14 +39,15 @@ export type StaticField = {
 
 /**
  * A field that templates over a chain of runtime for-each loops.
- * Consumers walk `loops` to materialize iterations, then call
- * `resolveValuesInString(keyTemplate, …)` and (if gate is set)
+ * Consumers bind `foreachData`, walk `loops` to materialize iterations, then
+ * call `resolveValuesInString(keyTemplate, …)` and (if gate is set)
  * `resolveCondition(gate, …)` per iteration.
  */
 export type DynamicField = {
   kind: 'dynamic';
   keyTemplate: string;
   gate: Condition | null;
+  foreachData?: ForeachItems;
   loops: [ForEachMeta, ...ForEachMeta[]];
   source:
     | ResponseComponent
@@ -142,27 +149,21 @@ export function collectFields(
 
         if (c.props.type === 'static') {
           // Static for-each: unroll. Each iteration produces a copy of `inner`
-          // with the iteration's `foreachData` baked into the resolved key
-          // and gate. Output is StaticFields all the way down (no dynamic
-          // promotion needed — keys and gates are decidable now).
+          // with the iteration's item baked into the resolved key and carried
+          // in `foreachData`. The gate is resolved only when it is evaluated,
+          // because its references may read answers submitted on this screen.
           return c.props.values.flatMap((value, index) => {
+            const item = { [c.props.id]: { index, value } };
             const subContext = mergeContext(context, {
-              screenData: { foreachData: { [c.props.id]: { index, value } } },
+              screenData: { foreachData: item },
             });
             return inner.map((field): Field => {
-              // Static-only transform: if any inner field were already
-              // dynamic (from a nested dynamic for-each), this path wouldn't
-              // be reached for that field. But we *can* hit it for static
-              // fields inside this static loop — resolve key and gate
-              // against subContext.
+              const foreachData = { ...field.foreachData, ...item };
               if (field.kind === 'static') {
                 return {
                   ...field,
                   key: resolveValuesInString(field.key, subContext),
-                  gate:
-                    field.gate !== null
-                      ? resolveCondition(field.gate, subContext)
-                      : null,
+                  foreachData,
                 };
               }
               // Inner was dynamic: a nested static-around-dynamic case.
@@ -174,10 +175,7 @@ export function collectFields(
                   field.keyTemplate,
                   subContext,
                 ),
-                gate:
-                  field.gate !== null
-                    ? resolveCondition(field.gate, subContext)
-                    : field.gate,
+                foreachData,
               };
             });
           });
@@ -193,6 +191,7 @@ export function collectFields(
               kind: 'dynamic',
               keyTemplate: field.key,
               gate: field.gate,
+              foreachData: field.foreachData,
               loops: [meta],
               source: field.source,
             };

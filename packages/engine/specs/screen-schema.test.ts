@@ -387,50 +387,6 @@ describe('collectFields — static for-each', () => {
     expect(result.map((d) => d.key)).toEqual(['like-apple', 'like-banana']);
   });
 
-  it('resolves {{#id.index}} inside condition dataKey', () => {
-    const c: ScreenComponent = {
-      componentFamily: 'control',
-      template: 'for-each',
-      props: {
-        type: 'static',
-        id: 'items',
-        values: ['x', 'y'],
-        component: {
-          componentFamily: 'control',
-          template: 'conditional',
-          props: {
-            if: {
-              type: 'simple',
-              operator: 'eq',
-              dataKey: '$resp_{{#items.index}}',
-              value: 'yes',
-            },
-            then: {
-              componentFamily: 'response',
-              template: 'text-input',
-              props: { dataKey: 'detail_{{#items.index}}', label: 'D' },
-            },
-          },
-        },
-      },
-    };
-    const result = collectFields([c], null) as StaticField[];
-    expect(result[0].key).toBe('detail_0');
-    expect(result[0].gate).toEqual({
-      type: 'simple',
-      operator: 'eq',
-      dataKey: '$resp_0',
-      value: 'yes',
-    });
-    expect(result[1].key).toBe('detail_1');
-    expect(result[1].gate).toEqual({
-      type: 'simple',
-      operator: 'eq',
-      dataKey: '$resp_1',
-      value: 'yes',
-    });
-  });
-
   it('threads enclosingCondition into unrolled descriptors', () => {
     const outer: Condition = {
       type: 'simple',
