@@ -3957,3 +3957,142 @@ describe('iteration references name a real member', () => {
     );
   });
 });
+
+describe('data written twice in one run', () => {
+  const qScreen = { slug: 'q', components: [numberField('a')] };
+
+  function severityOf(flow: ExperimentFlow, code: string) {
+    return validateExperiment(flow).find((e) => e.code === code)?.severity;
+  }
+
+  it('reports two screen nodes with the same slug at the same level', () => {
+    const flow = linear([makeScreen('s1', 'q'), makeScreen('s2', 'q')], [qScreen]);
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a compute output that lands on a screen field', () => {
+    const flow = linear(
+      [
+        makeScreen('s1', 'q'),
+        makeCompute('q', [{ outputKey: 'a', formula: { type: 'sum', inputs: ['$$q.a'] } }]),
+      ],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a data node key that lands on a screen field', () => {
+    const flow = linear(
+      [makeScreen('s1', 'q'), { id: 'q', type: 'data', props: { name: 'q', data: { a: 1 } } }],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('warns when a compute node shares a screen namespace without overlapping keys', () => {
+    const flow = linear(
+      [
+        makeScreen('s1', 'q'),
+        makeCompute('q', [{ outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } }]),
+      ],
+      [qScreen],
+    );
+    expect(codes(flow)).toContain('data-namespace-collision');
+    expect(codes(flow)).not.toContain('data-overwrite');
+    expect(severityOf(flow, 'data-namespace-collision')).toBe('warning');
+  });
+
+  it('accepts the same slug at different levels', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeScreen('s1', 'q'),
+        { id: 'p', type: 'path', props: { name: 'p' } },
+        makeScreen('s2', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 's1'),
+        seq('s1', 'p'),
+        { type: 'path-contains', from: 'p', to: 's2', order: 0 },
+        seq('p', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('accepts the same slug on mutually exclusive branch arms', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeScreen('s1', 'q'),
+        {
+          id: 'b',
+          type: 'branch',
+          props: {
+            name: 'b',
+            branches: [
+              {
+                id: 'yes',
+                name: 'yes',
+                config: { type: 'simple', operator: 'eq', dataKey: '$$q.a', value: 1 },
+              },
+            ],
+          },
+        },
+        makeScreen('sA', 'r'),
+        makeScreen('sB', 'r'),
+        end,
+      ],
+      edges: [
+        seq('start', 's1'),
+        seq('s1', 'b'),
+        { type: 'branch-condition', from: 'b.yes', to: 'sA' },
+        { type: 'branch-default', from: 'b', to: 'sB' },
+        seq('sA', 'end'),
+        seq('sB', 'end'),
+      ],
+      screens: [qScreen, { slug: 'r', components: [numberField('x')] }],
+    };
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports randomized path children that write the same keys', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'p', type: 'path', props: { name: 'p', randomized: true } },
+        makeScreen('s1', 'q'),
+        makeScreen('s2', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 'p'),
+        { type: 'path-contains', from: 'p', to: 's1', order: 0 },
+        { type: 'path-contains', from: 'p', to: 's2', order: 1 },
+        seq('p', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+
+  it('reports a static loop whose values share an iteration key', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'x'] } },
+        makeScreen('s1', 'q'),
+        end,
+      ],
+      edges: [
+        seq('start', 'L'),
+        { type: 'loop-template', from: 'L', to: 's1' },
+        seq('L', 'end'),
+      ],
+      screens: [qScreen],
+    };
+    expect(codes(flow)).toContain('data-overwrite');
+  });
+});
