@@ -26,6 +26,11 @@ import { Formula, FrameworkNode, StartNode } from '../nodes';
 import { resolveValuesInString } from '../resolve';
 import { FrameworkScreen } from '../screen';
 import { ExperimentFlow } from '../types';
+import {
+  namespaceErrors,
+  overwriteErrors,
+  siblingOverwriteErrors,
+} from './data-writes';
 import { isFrom } from './edge-helpers';
 import { ValidationError } from './types';
 
@@ -488,6 +493,28 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
   const rawErrors: ValidationError[] = [];
   const visitingNow = new Set<string>();
 
+  // The keys a node writes under `namespace`, checked against what earlier
+  // nodes in the same run already wrote.
+  function recordWrites(
+    writer: string,
+    namespace: string,
+    written: string[],
+    available: Available,
+  ): Available {
+    rawErrors.push(
+      ...overwriteErrors(writer, written, available.dataKeys),
+      ...namespaceErrors(writer, namespace, written, available.dataKeys),
+    );
+    return {
+      ...available,
+      dataKeys: new Set([...available.dataKeys, ...written]),
+    };
+  }
+
+  // Keys a sub-walk added on top of `before`.
+  const newKeys = (before: Available, after: Available) =>
+    new Set([...after.dataKeys].filter((k) => !before.dataKeys.has(k)));
+
   function walkFrom(
     nodeId: string,
     _available: Available,
@@ -555,13 +582,12 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           );
 
           // Downstream nodes can reference this screen's fields as $$prefix.key.
-          const newAvailable: Available = {
-            ...available,
-            dataKeys: new Set([
-              ...available.dataKeys,
-              ...screenDataKeys.map((k) => `${prefix}.${k}`),
-            ]),
-          };
+          const newAvailable = recordWrites(
+            `Screen node "${node.id}"`,
+            prefix,
+            screenDataKeys.map((k) => `${prefix}.${k}`),
+            available,
+          );
 
           if (nextSeqId) return walkFrom(nextSeqId, newAvailable, dataPath);
           return newAvailable;
@@ -580,6 +606,12 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           // After the path all children's data is reachable, so union results.
           const results = children.map((child) =>
             walkFrom(child.to, available, childDataPath),
+          );
+          rawErrors.push(
+            ...siblingOverwriteErrors(
+              `Randomized path "${node.id}"`,
+              results.map((result) => newKeys(available, result)),
+            ),
           );
           afterPath = results.reduce<Available>(
             (acc, result) => ({
@@ -694,25 +726,23 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           screenKeys = new Set([...screenKeys, outputKey]);
         });
 
-        const afterCompute: Available = {
-          ...available,
-          dataKeys: new Set([
-            ...available.dataKeys,
-            ...node.props.computations.map((c) => `${prefix}.${c.outputKey}`),
-          ]),
-        };
+        const afterCompute = recordWrites(
+          `Compute node "${node.id}"`,
+          prefix,
+          node.props.computations.map((c) => `${prefix}.${c.outputKey}`),
+          available,
+        );
         if (nextSeqId) return walkFrom(nextSeqId, afterCompute, dataPath);
         return afterCompute;
       }
       case 'data': {
         const prefix = [...dataPath, node.id].join('.');
-        const newAvailable: Available = {
-          ...available,
-          dataKeys: new Set([
-            ...available.dataKeys,
-            ...Object.keys(node.props.data).map((k) => `${prefix}.${k}`),
-          ]),
-        };
+        const newAvailable = recordWrites(
+          `Data node "${node.id}"`,
+          prefix,
+          Object.keys(node.props.data).map((k) => `${prefix}.${k}`),
+          available,
+        );
         if (nextSeqId) return walkFrom(nextSeqId, newAvailable, dataPath);
         return newAvailable;
       }
@@ -752,16 +782,26 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           if (node.props.type === 'static') {
             // Walk once per value — the runtime data path is [loopId, value],
             // so each iteration produces distinct $$ keys downstream.
-            const allKeys = new Set(available.dataKeys);
-            node.props.values.forEach((value, index) => {
-              const iterResult = walkIteration([
-                ...dataPath,
-                node.id,
-                resolveIterKey(value, index, node.props.itemKey),
-              ]);
-              iterResult.dataKeys.forEach((k) => allKeys.add(k));
-            });
-            afterLoop = { ...available, dataKeys: allKeys };
+            const iterationKeys = node.props.values.map((value, index) =>
+              newKeys(
+                loopAvailable,
+                walkIteration([
+                  ...dataPath,
+                  node.id,
+                  resolveIterKey(value, index, node.props.itemKey),
+                ]),
+              ),
+            );
+            rawErrors.push(
+              ...siblingOverwriteErrors(`Loop "${node.id}"`, iterationKeys),
+            );
+            afterLoop = {
+              ...available,
+              dataKeys: new Set([
+                ...available.dataKeys,
+                ...iterationKeys.flatMap((keys) => [...keys]),
+              ]),
+            };
           } else {
             // Dynamic loop: source array unknown at validation time — validate
             // template references but don't carry any keys downstream.
