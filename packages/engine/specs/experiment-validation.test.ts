@@ -3633,3 +3633,53 @@ describe('dictionary (i18n) references', () => {
   });
 });
 
+
+// ─── Issue #120: gaps between validation and runtime ────────────────────────
+
+// start → ...middle → end, chained with sequential edges.
+function linear(
+  middle: ExperimentFlow['nodes'],
+  screens: ExperimentFlow['screens'] = [],
+  extra: Partial<ExperimentFlow> = {},
+): ExperimentFlow {
+  const nodes = [start, ...middle, end];
+  return {
+    nodes,
+    edges: nodes.slice(1).map((n, i) => seq(nodes[i].id, n.id)),
+    screens,
+    ...extra,
+  };
+}
+
+const numberField = (dataKey: string) => ({
+  componentFamily: 'response' as const,
+  template: 'numeric-input' as const,
+  props: { dataKey, label: dataKey },
+});
+
+describe('count formula @current', () => {
+  it('accepts @current in count.where', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          {
+            outputKey: 'high',
+            formula: {
+              type: 'count',
+              inputs: ['$$q.a', '$$q.b'],
+              where: {
+                type: 'simple',
+                operator: 'gte',
+                dataKey: '@current',
+                value: 3,
+              },
+            },
+          },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a'), numberField('b')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
