@@ -67,8 +67,9 @@ packages/engine/             # Pure TypeScript engine — zero React imports
                              #   loop-template, fork-edge)
   conditions.ts              # Condition evaluation
   resolve.ts                 # Data key resolution and {{ }} string interpolation
-  screen-schema.ts           # buildSchema() — Zod schema builder for per-screen form validation
-  screen-bindings.ts         # Screen binding helpers
+  screen-schema.ts           # buildSchemaFromFields() — Zod schema builder for per-screen form validation
+  screen-bindings.ts         # buildScreenBindings() — { schema, defaultValues } for a screen's form;
+                             #   augmentSubmitData() — appends `:order` keys to submitted data
   field-schema.ts            # Field schema extraction from screen component definitions
   fields.ts                  # collectFields() — flat field descriptor list from screen components
   component-walker.ts        # flatMap() — tree-shaped traversal over screen components
@@ -88,7 +89,7 @@ apps/frontend/               # Next.js React application
     page.tsx / layout.tsx
   src/
     Experiment.tsx           # Runner: reads store, dispatches start()/next(), renders Screen
-    Screen.tsx               # Per-screen form: react-hook-form + zodResolver(buildSchema(...))
+    Screen.tsx               # Per-screen form: react-hook-form + zodResolver(buildScreenBindings(...).schema)
     data/
       experiments/           # EXPERIMENTS record — one file per experiment
         index.ts             # Exports the EXPERIMENTS record keyed by slug
@@ -230,7 +231,7 @@ Changing these incorrectly breaks participant-facing behavior:
 - `apps/backend/src/experiments.ts` — the publish/serve path; the versioning rules here are what keep in-flight run data consistent
 - `packages/engine/flow/traverse.ts` — the traversal state machine; affects path step counting and all data nesting
 - `packages/engine/experiment-validation/` — any regression here silently allows malformed experiments through
-- `packages/engine/screen-schema.ts` — `buildSchema()` failing silently disables all per-screen form validation
+- `packages/engine/screen-schema.ts` — `buildSchemaFromFields()` failing silently disables all per-screen form validation
 
 ## Documentation
 
@@ -257,7 +258,7 @@ The `docs/` folder contains precise reference documentation — use it before re
 | All core type definitions | `packages/engine/types.ts` — `ExperimentFlow`, `State`, `Context`, `FlowStep` |
 | What node types exist | `packages/engine/nodes.ts` |
 | What validation checks run | `packages/engine/experiment-validation/index.ts` — `validateExperiment()` |
-| How a screen form is wired | `apps/frontend/src/Screen.tsx` — `useForm` + `buildSchema` + `buildDefaultValues` |
+| How a screen form is wired | `apps/frontend/src/Screen.tsx` — `useForm` + `buildScreenBindings` (schema + defaultValues) |
 | How a component gets rendered | `apps/frontend/src/components/RenderComponent.tsx` — switch on `componentFamily` + `template` |
 | Where experiments are authored | `apps/frontend/src/data/experiments/` — `EXPERIMENTS` (publish via seed/`PUT`) |
 | How a URL maps to an experiment | `apps/frontend/app/(experiments-layout)/experiments/[slug]/page.tsx` |

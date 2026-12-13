@@ -21,10 +21,13 @@ interface BaseNode {
 /**
  * Entry point of the experiment flow — the first node executed on a run.
  * Most experiments have a single start node. To support multiple entry points
- * selected by URL query string, give each start node `props.name` (the group
- * name) and `props.param` (`{ key, value }`); the runner picks the start node
- * whose `param` matches the incoming query param (e.g. `?condition=A` →
- * `param: { key: 'condition', value: 'A' }`). Auto-traversed (no participant UI).
+ * selected by URL query string, give each start node `props.param`
+ * (`{ key, value }`); the runner picks the first start node whose `param`
+ * matches the incoming query param (e.g. `?condition=A` →
+ * `param: { key: 'condition', value: 'A' }`). The run records
+ * `context.start.group` as `"<key>=<value>"` of the selected start node (or
+ * `"default"` without `props`). `props.name` is required by the type but never
+ * read. Auto-traversed (no participant UI).
  */
 export interface StartNode extends BaseNode {
   type: 'start';
@@ -35,8 +38,9 @@ export interface StartNode extends BaseNode {
 }
 
 /**
- * Persists the run's data collected up to this point (via `send()` in
- * `lib/utils.ts`), so partial data survives if a participant abandons the study.
+ * Persists the run's data collected up to this point (the engine calls the
+ * `onCheckpoint` handler; the frontend wires it to `src/data/send.ts`), so
+ * partial data survives if a participant abandons the study.
  * `props.name` identifies the checkpoint. Auto-traversed (no participant UI).
  */
 export interface CheckpointNode extends BaseNode {
@@ -71,7 +75,8 @@ export type Branch = {
 
 /**
  * Conditional split. Each entry in `props.branches` carries a `Condition`; the
- * runner takes the first branch (by edge order) whose condition is true. The
+ * runner takes the first branch in `props.branches` order (edge order does not
+ * matter) whose condition is true, else the `branch-default` edge. The
  * `config` accepts the full composable `Condition` type and `$$`/`@`/`$`
  * references. Reconvergence is not enforced — the downstream nodes decide the
  * flow after the branch, not the branch node. Auto-traversed (no participant UI).
@@ -258,8 +263,9 @@ export type SampleFormula = {
  * `data.pages.bins`) and readable as `$$pages.bins`. Order is preserved — compose `sample` upstream to randomize.
  *
  * The mode is selected by `mode`, with `n` the bin count or bin size:
- *   - `mode: 'into'` — exactly `n` bins. base = floor(len/n) per bin; the LAST
- *                  bin absorbs the remainder (n=3 over 10 → [3,3,4]). When n > len
+ *   - `mode: 'into'` — exactly `n` bins. base = floor(len/n) per bin; the
+ *                  remainder is spread one item each over the TRAILING bins
+ *                  (n=3 over 10 → [3,3,4]; n=3 over 11 → [3,4,4]). When n > len
  *                  at runtime, empty bins are dropped (n=3 over 2 → [[a],[b]]); the
  *                  inline-array case is rejected by validation instead.
  *   - `mode: 'size'` — bins of `n` items; the final bin holds the remainder
@@ -386,10 +392,10 @@ export type Computation = {
 
 /**
  * Derives values from already-collected data. Runs each entry in
- * `props.computations` and writes the results into context under the node id. A
- * node's own outputs are not visible to its sibling computations until the node
- * finishes, so chained derivations need separate compute nodes. Auto-traversed
- * (no participant UI).
+ * `props.computations` in order and writes the results into `context.data`
+ * under the node id once all have run. A later computation reads an earlier
+ * output of the same node as `$outputKey`; `$$<nodeId>.<outputKey>` only works
+ * from later nodes. Auto-traversed (no participant UI).
  */
 export interface ComputeNode extends BaseNode {
   type: 'compute';

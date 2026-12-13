@@ -20,8 +20,9 @@ export interface SequentialEdge extends BaseEdge {
 /**
  * Connects one arm of a branch node to its target. `from` is
  * `branchNodeId.branchId`, naming which `Branch` (by its `id`) this edge serves.
- * The runner takes the first branch-condition edge (in declaration order) whose
- * `Branch.config` is true.
+ * Edge order is irrelevant: the runner tries the branches in `props.branches`
+ * order, takes the first whose `Branch.config` is true, and follows that
+ * branch's edge.
  */
 export interface BranchConditionEdge extends BaseEdge {
   type: "branch-condition";
@@ -39,7 +40,8 @@ export interface BranchDefaultEdge extends BaseEdge {
 
 /**
  * Marks `to` as a member of the path node `from`. `order` is the 0-based
- * position within the path; it is ignored when the path is `randomized`. A path
+ * position within the path (children are sorted by it); the sorted children are
+ * then shuffled when the path is `randomized`. A path
  * needs at least one of these (plus a separate sequential edge for what comes
  * after the path).
  */
@@ -60,7 +62,8 @@ export interface LoopTemplateEdge extends BaseEdge {
 /**
  * Connects one outcome of a fork node to its target. `from` is
  * `forkNodeId.forkId`, naming which `Fork` (by its `id`) this edge serves. A
- * fork needs at least two fork-edges — exactly one per declared `Fork.id`.
+ * fork needs at least two fork-edges and at least one per declared `Fork.id`
+ * (`unrouted-fork` otherwise); if a fork has several, the first is followed.
  */
 export interface ForkEdge extends BaseEdge {
   type: "fork-edge";

@@ -27,8 +27,8 @@ export type ButtonComponent = BaseLayoutComponent<
 >;
 
 /**
- * Wraps a set of nested `components` under a named container, for visual or
- * logical grouping. `name` identifies the group.
+ * Stacks a set of nested `components` vertically, for visual or logical
+ * grouping. `name` is required by the type but is not rendered or read.
  */
 export type GroupComponent = BaseLayoutComponent<
   'group',

@@ -1,6 +1,6 @@
 # Cross-Field Validation
 
-key files (proposed): `lib/screen.ts`, `lib/field-schema.ts`, `lib/components/response.ts`, `src/Screen.tsx`
+key files (proposed): `packages/engine/screen.ts`, `packages/engine/screen-schema.ts`, `packages/engine/screen-bindings.ts`, `apps/frontend/src/Screen.tsx`
 
 Cross-field validation is the family of constraints that can't be expressed per-field because their truth value depends on the value of at least one other field on the same screen. The current validation model builds a Zod schema independently per field; cross-field rules require a `z.superRefine()` or `z.refine()` applied to the whole form object.
 
@@ -9,7 +9,7 @@ Cross-field validation is the family of constraints that can't be expressed per-
 Cross-field rules are declared in a `validate` array on the screen definition, separate from the component tree:
 
 ```ts
-// lib/screen.ts
+// packages/engine/screen.ts
 export type FrameworkScreen = {
   slug: string;
   components: ScreenComponent[];
@@ -20,7 +20,7 @@ export type FrameworkScreen = {
 This placement has three advantages:
 - Rules are explicit about being cross-field — they don't hide inside component props.
 - The static validator can verify that every `$field` reference in a rule corresponds to a `dataKey` that exists on the screen.
-- The Zod integration is straightforward: after building the per-field schema with `buildSchema`, apply each rule as an additional `.superRefine()` pass.
+- The Zod integration is straightforward: after building the per-field schema with `buildSchemaFromFields`, apply each rule as an additional `.superRefine()` pass.
 
 ### Error display
 
@@ -246,7 +246,7 @@ Because the field set is dynamic, this rule cannot be validated statically again
 
 ### Schema integration
 
-`buildSchema` in `lib/screen-validation.ts` currently returns a `z.ZodObject`. Cross-field rules are applied as a chain of `.superRefine()` calls after the per-field object is built:
+`buildSchemaFromFields(fields, context)` in `packages/engine/screen-schema.ts` currently returns a `z.ZodObject` (wrapped by `buildScreenBindings`, which `Screen.tsx` calls). Cross-field rules would be applied as a chain of `.superRefine()` calls after the per-field object is built. The sketch below is illustrative: `buildSchema` and `buildFieldSchema(screen.components, context)` stand in for that step, and the real function takes collected `fields`, not the screen:
 
 ```ts
 export function buildSchema(screen: FrameworkScreen, context: Context) {

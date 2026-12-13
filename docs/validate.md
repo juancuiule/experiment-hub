@@ -23,12 +23,12 @@ Every node in `nodes[]` must have a unique `id`.
 - **Code:** `duplicate-node-id`
 - **Why:** The flow engine looks up nodes by ID. A duplicate means one node silently shadows the other; edges that reference the shadowed ID route to the wrong node.
 
-### 1.2 At least one start node
+### 1.2 At least one start node and one end node
 
-`nodes[]` must contain at least one node with `type: "start"`.
+`nodes[]` must contain at least one node with `type: "start"` and at least one with `type: "end"`.
 
-- **Code:** `missing-start`
-- **Why:** `traverse` with an `"initial"` state and no `startName` searches for a start node. Zero means the flow can never start. Multiple start nodes are intentionally valid: they support multi-entry-point experiments where the active start node is selected at runtime (e.g. based on URL parameters).
+- **Code:** `missing-start`, `missing-end`
+- **Why:** `traverse` with an `"initial"` state and no `startNodeId` searches for a start node. Zero means the flow can never start. A flow with no `end` node has nothing to terminate a top-level chain (see 3.11). Multiple start nodes are intentionally valid: they support multi-entry-point experiments where the active start node is selected at runtime (e.g. based on URL parameters).
 - **Note:** The `multiple-start` error code does not exist. Two or more start nodes is a valid configuration, as long as each one can be selected (1.3).
 
 ### 1.3 Every start node must be selectable
@@ -49,12 +49,18 @@ The node ID extracted from `edge.from` (stripping `.branchId` / `.forkId` suffix
 - **Code:** `unknown-node`
 - **Why:** Every edge lookup in the flow engine assumes both endpoints are valid nodes. An unknown source silently drops the edge from routing.
 
+Only `fork-edge` and `branch-condition` edges may use the dotted `nodeId.subId` form in `from`. Any other edge type with a dotted `from` is rejected.
+
+- **Code:** `invalid-edge`
+
 ### 2.2 Edge target node exists
 
 `edge.to` must exist in `nodes[]`.
 
 - **Code:** `unknown-node`
 - **Why:** Same as above — following an edge to a non-existent node throws at runtime or produces an `undefined` node silently treated as the end of the flow.
+
+`edge.to` is always a bare node id. A dotted `to` (`"branch1.a"`) is rejected with `invalid-edge`.
 
 ---
 
@@ -64,26 +70,28 @@ Each node type requires specific outgoing edge types to function. The flow engin
 
 ### 3.1 `start` — must have exactly one `sequential` edge out
 
-`flow.ts:traverseInNode` throws `"Start node must have a next node"` when there is no sequential edge.
+`flow/traverse.ts` (the `start` case of `traverseInNode`) throws `"Start node must have a next node"` when there is no sequential edge.
 
-- **Code:** `missing-edge`
+- **Code:** `missing-edge` for zero.
+- **Code:** `ambiguous-edge` for more than one.
 
-### 3.2 `checkpoint` — must have at most one `sequential` edge out
+### 3.2 `checkpoint` — must have exactly one `sequential` edge out, unless nested
 
-A checkpoint with no sequential edge is treated as the terminal node and transitions to `{ type: "end" }`. This is valid (e.g. a final checkpoint). Multiple sequential edges would be ambiguous — only the first found is used.
+A checkpoint is not a terminal node. At the top level (not inside a path or loop, see 3.11) it needs a sequential edge, and the chain should finish at an `end` node. Multiple sequential edges would be ambiguous — only the first found is used.
 
-- No error for zero sequential edges (valid terminal).
+- **Code:** `missing-edge` if a top-level checkpoint has no sequential edge. A nested checkpoint may end its chain.
 - **Code:** `ambiguous-edge` if more than one sequential edge exists from the same checkpoint.
 
-### 3.3 `branch` — must have exactly one `branch-default` edge
+### 3.3 `branch` — must have exactly one `branch-default` edge and at least one `branch-condition` edge
 
 `getDefaultBranchNode` returns `null` when there is no `branch-default` edge. `traverseInNode` then throws `"Branch node must have a next node for the winning branch"` whenever all conditions evaluate to false.
 
-- **Code:** `missing-edge`
+- **Code:** `missing-edge` if there is no `branch-default` edge, or no `branch-condition` edge at all.
+- **Code:** `ambiguous-edge` if there is more than one `branch-default` edge.
 
 ### 3.4 `branch` — each branch ID in `props.branches` must have a matching `branch-condition` edge
 
-`from` on a `branch-condition` edge is `"nodeId.branchId"`. If a branch ID in `props.branches` has no corresponding edge, that branch condition can never route anywhere — it will silently fall through to the default on every traversal.
+`from` on a `branch-condition` edge is `"nodeId.branchId"`. If a branch ID in `props.branches` has no corresponding edge, that branch can never route anywhere. When its condition is the first true one, `traverseInNode` throws `"Branch node must have a next node for the winning branch"` instead of falling through to the default.
 
 - **Code:** `unrouted-branch`
 
@@ -93,17 +101,19 @@ A `branch-condition` edge whose `from` is `"nodeId.branchId"` where `branchId` i
 
 - **Code:** `invalid-edge`
 
-### 3.6 `fork` — must have at least two `fork-edge`s out, one per fork ID in `props.forks`
+### 3.6 `fork` — must have at least two `fork-edge`s out, one for each fork ID in `props.forks`
 
 A fork with a single arm is semantically meaningless — the outcome is deterministic. Two rules apply independently:
 
 1. The fork node must have **at least two** `fork-edge`s total.
-2. Each fork ID in `props.forks` must have **exactly one** corresponding `fork-edge`.
+2. Each fork ID in `props.forks` must have a corresponding `fork-edge`.
 
 `getForkEdgeNode` returns `null` when there is no edge for the selected fork. `traverseInNode` then throws `"Fork node must have a next node for the winning fork"`.
 
-- **Code:** `missing-edge` if any fork ID has no corresponding `fork-edge`, or if the total number of fork-edges is fewer than two.
+- **Code:** `missing-edge` if the total number of fork-edges is fewer than two.
+- **Code:** `unrouted-fork` if a fork ID in `props.forks` has no corresponding `fork-edge`.
 - **Code:** `invalid-edge` if a `fork-edge` references a fork ID not in `props.forks`.
+- **Note:** The check requires at least one edge per fork ID. A second edge for the same fork ID is not reported; the engine follows the first.
 
 ### 3.7 `path` — must have at least one `path-contains` edge
 
@@ -111,11 +121,11 @@ A fork with a single arm is semantically meaningless — the outcome is determin
 
 - **Code:** `missing-edge`
 
-### 3.7a `path` — must have exactly one `sequential` exit edge
+### 3.7a `path` — must have exactly one `sequential` exit edge, unless nested
 
-After all child nodes are visited, the flow engine follows the sequential edge out of the path node to continue the flow. A path with no sequential exit edge has no way to continue after the path completes.
+After all child nodes are visited, the flow engine follows the sequential edge out of the path node to continue the flow. A top-level path with no sequential exit edge has no way to continue after the path completes. A path nested inside another path or loop (see 3.11) may omit it.
 
-- **Code:** `missing-edge` if the path node has no outgoing `sequential` edge.
+- **Code:** `missing-edge` if the path node is not nested and has no outgoing `sequential` edge.
 - **Code:** `ambiguous-edge` if the path node has more than one outgoing `sequential` edge.
 
 ### 3.8 `path-contains` edge — `from` must reference a `path` node
@@ -135,11 +145,17 @@ A `path-contains` edge whose source is not a path node would orphan a screen (it
 
 - **Code:** `invalid-edge`
 
-### 3.11 `data` — must have a `sequential` edge out unless nested
+### 3.11 `checkpoint`, `screen`, `compute`, `data`, `path` and `loop` — must have a `sequential` edge out unless nested
 
-A `data` node with no next node ends the run (`traverseInNode` returns `{ type: "end" }`), the same as a screen or compute node. Outside a path or loop template it needs a sequential edge.
+At run time a node with no next node ends the run (`traverseInNode` returns `{ type: "end" }`), the same for each of these types. A node counts as nested when it sits inside a path or a loop template, directly or through `branch-condition`, `branch-default` and `fork-edge` arms (sequential edges are not followed, since they can leave the container). A nested node may end its chain, which is how a path or loop moves on. Outside a path or loop it needs a sequential edge, and the chain finishes at an `end` node.
 
 - **Code:** `missing-edge`
+
+### 3.11a `branch`, `fork` and `end` — must not have a `sequential` edge out
+
+A branch routes through `branch-condition` and `branch-default` edges, a fork through `fork-edge`s, and `end` terminates the run.
+
+- **Code:** `invalid-edge`
 
 ### 3.12 `fork` — weights must be positive finite numbers
 
@@ -209,7 +225,7 @@ If a `$$path.to.value` token appears in any interpolated text prop (`label`, `co
 
 ### 5.2 `@` token in a component label or content must be inside a loop template
 
-An `@value` or `@index` token is only valid when the screen is a direct or indirect child of a loop node. Using it outside a loop means `context.currentItem` is `undefined` at runtime.
+An `@loopId.value` or `@loopId.index` token is only valid when the screen is a direct or indirect child of the loop node named `loopId`. Using it outside that loop means `context.loopData[loopId]` is `undefined` at runtime.
 
 - **Code:** `invalid-reference`
 
@@ -341,7 +357,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `missing-edge`          | A node is missing a required outgoing edge                                                |
 | `duplicate-edge`        | A node has more than one edge where exactly one is required (e.g. loop-template)          |
 | `ambiguous-edge`        | A node has multiple edges where at most one is expected (e.g. sequential from checkpoint, sequential exit from path) |
-| `invalid-edge`          | An edge references a branch/fork ID that does not exist on the node                       |
+| `invalid-edge`          | An edge references a branch/fork ID that does not exist on the node; a path-contains/loop-template/branch/fork edge has the wrong source node type; a dotted `from` on an edge type other than `fork-edge`/`branch-condition`, or a dotted `to`; a branch, fork or end node has a sequential edge |
 | `unrouted-branch`       | A branch ID in `props.branches` has no corresponding `branch-condition` edge              |
 | `unrouted-fork`         | A fork ID in `props.forks` has no corresponding `fork-edge`                               |
 | `missing-screen`        | A screen node references a slug with no screen definition                                 |

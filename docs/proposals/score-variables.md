@@ -1,12 +1,12 @@
 # Score Variables
 
-key files (proposed): `lib/nodes.ts`, `lib/flow.ts`, `lib/flow-validation.ts`
+key files: `packages/engine/nodes.ts`, `packages/engine/flow/formulas.ts`, `packages/engine/flow/traverse.ts`, `packages/engine/experiment-validation/`
 
 Score variables let researchers compute derived values from collected data at a specific point in the flow and store the result under a new `$$`-referenceable key. This makes branching on aggregated psychometric scores, percentage cutoffs, or composite classifications possible without custom code.
 
 ## The `compute` node
 
-A `compute` node is a non-interactive graph node — like `branch` or `fork`, it auto-traverses without waiting for participant input. It reads from `$$` references, applies a formula, and writes the result into `context.data` under an `outputKey`.
+A `compute` node is a non-interactive graph node — like `branch` or `fork`, it auto-traverses without waiting for participant input. It reads from `$$` references, applies a formula, and writes the results into `context.data` under the node's id, one key per `outputKey`.
 
 ```ts
 export interface ComputeNode extends BaseNode {
@@ -23,7 +23,7 @@ Each computation produces one output value:
 
 ```ts
 export type Computation = {
-  outputKey: string; // written to context.data[outputKey]
+  outputKey: string; // written to context.data[<computeNodeId>][outputKey]
   formula: Formula;
 };
 ```
@@ -104,7 +104,7 @@ type CountFormula = {
 
 ### `conditional`
 
-Evaluates a `Condition` and resolves to one of two scalar values. The condition runs against `context` at the point the node is traversed, so previously computed `outputKey`s within the same `compute` node are available if they appear earlier in the `computations` array.
+Evaluates a `Condition` and resolves to one of two scalar values. The condition runs against `context` at the point the node is traversed, so previously computed `outputKey`s within the same `compute` node are available as `$outputKey` if they appear earlier in the `computations` array.
 
 ```ts
 type ConditionalFormula = {
@@ -162,9 +162,9 @@ The lookup matches the first entry whose `when` value is ≤ the input (i.e. flo
 
 ## Context storage
 
-Computations write into `context.data` using the same nesting logic as screen data. A `compute` node at the top level writes to `context.data[outputKey]`. Inside a path `"path-a"`, it writes to `context.data["path-a"][outputKey]`, referenced as `$$path-a.outputKey`.
+Computations write into `context.data` using the same nesting logic as screen data, keyed by the compute node's `id`. A `compute` node `"scores"` at the top level writes to `context.data["scores"][outputKey]`, referenced as `$$scores.outputKey`. Inside a path `"path-a"`, it writes to `context.data["path-a"]["scores"][outputKey]`, referenced as `$$path-a.scores.outputKey`.
 
-Computations within a single node are evaluated in array order. Later computations can reference the `outputKey` of earlier ones via `$$`.
+The outputs land in `context.data` only after every computation in the node has run. Computations within a single node are evaluated in array order, and a later computation references the `outputKey` of an earlier one in the same node as `$outputKey` (not `$$`). `$$scores.outputKey` is readable from later nodes only.
 
 ---
 
@@ -192,7 +192,7 @@ Computations within a single node are evaluated in array order. Later computatio
         outputKey: "phq9Severity",
         formula: {
           type: "lookup",
-          input: "$$phq9Total",
+          input: "$phq9Total",
           table: [
             { when: 0,  then: "none" },
             { when: 5,  then: "mild" },
@@ -222,8 +222,8 @@ Computations within a single node are evaluated in array order. Later computatio
         config: {
           type: "or",
           conditions: [
-            { type: "simple", operator: "eq", dataKey: "$$phq9Severity", value: "moderately-severe" },
-            { type: "simple", operator: "eq", dataKey: "$$phq9Severity", value: "severe" },
+            { type: "simple", operator: "eq", dataKey: "$$score-phq9.phq9Severity", value: "moderately-severe" },
+            { type: "simple", operator: "eq", dataKey: "$$score-phq9.phq9Severity", value: "severe" },
           ],
         },
       },
@@ -236,11 +236,11 @@ Computations within a single node are evaluated in array order. Later computatio
 
 ## Static validation
 
-The flow validator (`lib/flow-validation.ts`) would extend its reference-tracking walk to handle `compute` nodes:
+The flow validator (`packages/engine/experiment-validation/`) would extend its reference-tracking walk to handle `compute` nodes:
 
 - All `$$` references in `inputs` and `condition.dataKey` fields must be in the available set at the node's position in the graph. **Code:** `unavailable-reference`.
 - `outputKey`s produced by the node are added to the available set for all downstream nodes.
-- Within a single `compute` node, each `outputKey` is added to the available set immediately after its computation, so later computations in the same array can reference earlier ones.
+- Within a single `compute` node, each `outputKey` is added to the available set immediately after its computation, so later computations in the same array can reference earlier ones as `$outputKey`.
 - A `compute` node must have exactly one outgoing `sequential` edge. **Code:** `missing-edge` / `ambiguous-edge`.
 - `lookup` table `when` values should be unique within a table. **Code:** (new) `duplicate-lookup-key`.
 
@@ -249,5 +249,5 @@ The flow validator (`lib/flow-validation.ts`) would extend its reference-trackin
 ## What this does not cover
 
 - **Expressions over dynamic arrays** — e.g. "sum all ratings collected inside a loop". This requires iterating over `context.loops[loopId].order` and aggregating loop-keyed data. A `reduce` formula type could handle this but adds significant complexity and is left for a future iteration.
-- **Writing back into existing screen data** — `outputKey` always creates a new top-level (or path-scoped) key. It cannot patch a previously submitted screen's data.
+- **Writing back into existing screen data** — `outputKey` always creates a new key under the compute node's id. It cannot patch a previously submitted screen's data.
 - **Reactive recomputation** — scores are computed once when the node is traversed. If a participant could go back and change earlier answers (back navigation), `compute` nodes would need to be re-evaluated. This is a dependency on the back-navigation feature.
