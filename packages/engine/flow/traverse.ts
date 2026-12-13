@@ -201,13 +201,7 @@ async function enterStep(step: FlowStep): Promise<Moved> {
       const ctx = mergeContext(step.context, {
         loops: { [node.id]: { order: [], values: [] } },
       });
-      return exitToNextNode(
-        step.experiment,
-        ctx,
-        node.id,
-        step.dataPath ?? [],
-        step.handlers,
-      );
+      return continueAfter(step, node.id, ctx);
     }
 
     // order always holds key strings: the resolved iteration keys (string
@@ -223,15 +217,14 @@ async function enterStep(step: FlowStep): Promise<Moved> {
     // Initialize the template with the item in context so nested loops resolve
     // their own dataKey against this loop's current item, and enter it so they
     // inject their own current item too.
-    const innerStep = await enterStep({
-      state: initialState(step.experiment, contextWithItem, template),
-      experiment: step.experiment,
-      context: contextWithItem,
-      dataPath: step.dataPath,
-      handlers: step.handlers,
-    });
+    const loopStep = { ...step, state: { ...step.state, values } };
+    const innerStep = await enter(
+      { ...loopStep, dataPath: iterationPath(loopStep, index) },
+      template,
+      contextWithItem,
+    );
 
-    return settleLoop({ ...step, state: { ...step.state, values } }, innerStep);
+    return settleLoop(loopStep, innerStep);
   }
   if (step.state.type === 'in-path') {
     const { node, children, innerState } = step.state;
@@ -288,19 +281,29 @@ async function enterStep(step: FlowStep): Promise<Moved> {
   return step;
 }
 
-async function exitToNextNode(
-  experiment: ExperimentFlow,
-  context: Context,
+// Continues the chain `step` is in after `nodeId`: enters its sequential
+// successor in the same container, or exits when there is none.
+async function continueAfter(
+  step: FlowStep,
   nodeId: string,
-  dataPath: string[],
-  handlers?: FlowHandlers,
+  context: Context,
 ): Promise<Moved> {
-  const nNode = getNextSequentialNode(experiment, nodeId);
-  if (!nNode) {
-    return { experiment, state: { type: 'exit' }, context, dataPath, handlers };
-  }
-  const nState = initialState(experiment, context, nNode);
-  return enterStep({ state: nState, experiment, context, dataPath, handlers });
+  const next = getNextSequentialNode(step.experiment, nodeId);
+  if (!next) return { ...step, context, state: { type: 'exit' } };
+  return enter(step, next, context);
+}
+
+// Enters `node` in the container `step` is in, keeping its dataPath.
+function enter(
+  step: FlowStep,
+  node: FrameworkNode,
+  context: Context,
+): Promise<Moved> {
+  return enterStep({
+    ...step,
+    context,
+    state: initialState(step.experiment, context, node),
+  });
 }
 
 export async function traverse(
@@ -368,7 +371,6 @@ async function traverseInNode(
         throw new Error('Start node must have a next node');
       }
 
-      const nState = initialState(experiment, context, nNode);
       const nContext = mergeContext(context, {
         start: {
           group: state.node.props
@@ -377,32 +379,16 @@ async function traverseInNode(
         },
       });
 
-      return await enterStep({
-        state: nState,
-        experiment,
-        context: nContext,
-        handlers: step.handlers,
-      });
+      return enter(step, nNode, nContext);
     }
     case 'checkpoint': {
       await step.handlers?.onCheckpoint?.(context, state.node.props.name);
-      const nNode = getNextSequentialNode(experiment, state.node.id);
-
       const nContext = mergeContext(context, {
         checkpoints: {
           [state.node.props.name]: new Date().toISOString(),
         },
       });
-
-      if (!nNode) return { ...step, context: nContext, state: { type: 'exit' } };
-
-      const nState = initialState(experiment, nContext, nNode);
-      return await enterStep({
-        state: nState,
-        experiment,
-        context: nContext,
-        handlers: step.handlers,
-      });
+      return continueAfter(step, state.node.id, nContext);
     }
     case 'branch': {
       const { nNode, winnerId } = getWinnerNode(
@@ -417,16 +403,11 @@ async function traverseInNode(
         );
       }
 
-      return await enterStep({
-        experiment,
-        state: initialState(experiment, context, nNode),
-        context: mergeContext(context, {
-          branches: {
-            [state.node.id]: winnerId,
-          },
-        }),
-        handlers: step.handlers,
-      });
+      return enter(
+        step,
+        nNode,
+        mergeContext(context, { branches: { [state.node.id]: winnerId } }),
+      );
     }
     case 'fork': {
       const { nNode, winnerId } = await getWinnerFork(experiment, state.node);
@@ -435,16 +416,11 @@ async function traverseInNode(
         throw new Error('Fork node must have a next node for the winning fork');
       }
 
-      return await enterStep({
-        experiment,
-        state: initialState(experiment, context, nNode),
-        context: mergeContext(context, {
-          forks: {
-            [state.node.id]: winnerId,
-          },
-        }),
-        handlers: step.handlers,
-      });
+      return enter(
+        step,
+        nNode,
+        mergeContext(context, { forks: { [state.node.id]: winnerId } }),
+      );
     }
     case 'screen': {
       const nContext = nestData(
@@ -453,17 +429,7 @@ async function traverseInNode(
         state.node.props.slug,
         data ?? {},
       );
-      const nNode = getNextSequentialNode(experiment, state.node.id);
-      if (!nNode) return { ...step, context: nContext, state: { type: 'exit' } };
-
-      const nState = initialState(experiment, nContext, nNode);
-      return await enterStep({
-        state: nState,
-        experiment,
-        context: nContext,
-        dataPath: step.dataPath,
-        handlers: step.handlers,
-      });
+      return continueAfter(step, state.node.id, nContext);
     }
     case 'compute': {
       const nodeOutputs: Record<string, unknown> = {};
@@ -481,16 +447,7 @@ async function traverseInNode(
         state.node.id,
         nodeOutputs,
       );
-      const nNode = getNextSequentialNode(experiment, state.node.id);
-      if (!nNode) return { ...step, context: nContext, state: { type: 'exit' } };
-      const nState = initialState(experiment, nContext, nNode);
-      return await enterStep({
-        state: nState,
-        experiment,
-        context: nContext,
-        dataPath: step.dataPath,
-        handlers: step.handlers,
-      });
+      return continueAfter(step, state.node.id, nContext);
     }
     case 'data': {
       const nContext = nestData(
@@ -499,16 +456,7 @@ async function traverseInNode(
         state.node.id,
         state.node.props.data,
       );
-      const nNode = getNextSequentialNode(experiment, state.node.id);
-      if (!nNode) return { ...step, context: nContext, state: { type: 'exit' } };
-      const nState = initialState(experiment, nContext, nNode);
-      return await enterStep({
-        state: nState,
-        experiment,
-        context: nContext,
-        dataPath: step.dataPath,
-        handlers: step.handlers,
-      });
+      return continueAfter(step, state.node.id, nContext);
     }
     case 'end': {
       return { ...step, state: { type: 'end' } };
@@ -559,13 +507,7 @@ async function settlePath(
     }
     index += 1;
     if (index >= state.children.length) {
-      return exitToNextNode(
-        experiment,
-        current.context,
-        state.node.id,
-        step.dataPath ?? [],
-        handlers,
-      );
+      return continueAfter(step, state.node.id, current.context);
     }
     previous = initialState(experiment, current.context, state.children[index]);
     current = await enterStep({
@@ -649,13 +591,7 @@ async function settleLoop(
   while (current.state.type === 'exit') {
     index += 1;
     if (index >= state.values.length) {
-      return exitToNextNode(
-        experiment,
-        current.context,
-        state.node.id,
-        step.dataPath ?? [],
-        handlers,
-      );
+      return continueAfter(step, state.node.id, current.context);
     }
     const context = withCurrentItem(
       current.context,
