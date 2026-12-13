@@ -1,4 +1,4 @@
-import { evaluateCondition } from '../conditions';
+import { evaluateCondition, resolveCondition } from '../conditions';
 import { BranchNode, Fork, ForkNode, FrameworkNode } from '../nodes';
 import { Context, ExperimentFlow } from '../types';
 import { isDefined } from '../utils';
@@ -180,7 +180,9 @@ export function getWinnerNode(
   context: Context,
 ) {
   const branches = branchNode.props.branches;
-  const winner = branches.find((b) => evaluateCondition(b.config, context));
+  const winner = branches.find((b) =>
+    evaluateCondition(resolveCondition(b.config, context), context),
+  );
 
   const nNode = winner
     ? getBranchNode(experiment, branchNode.id, winner.id)
