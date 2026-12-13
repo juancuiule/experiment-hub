@@ -1,6 +1,6 @@
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Screen } from '../Screen';
 import { useExperimentStore } from '../data/store';
 import { FrameworkScreen } from '@experiment-hub/engine/screen';
@@ -1734,5 +1734,121 @@ describe('participant submits what the config allows (#119)', () => {
       screen.getByRole('button', { name: 'Continue' }),
     ).toBeInTheDocument();
     expect(screen.getByText('Select one')).toBeInTheDocument();
+  });
+});
+
+describe('minimum duration', () => {
+  const tooFast = '¡Qué velocidad! Leé el argumento completo ;)';
+  const components: FrameworkScreen['components'] = [
+    {
+      componentFamily: 'response',
+      template: 'text-input',
+      props: { dataKey: 'name', label: 'Name', required: false },
+    },
+    { componentFamily: 'layout', template: 'button', props: {} },
+  ];
+
+  function renderTimed(
+    minDuration: FrameworkScreen['minDuration'],
+    context = {},
+    onNext = noop,
+  ) {
+    return render(
+      <Screen
+        screen={{ slug: 'argument', components, minDuration }}
+        isLoading={false}
+        onNext={onNext}
+        context={context}
+      />,
+    );
+  }
+
+  // Only the clock is faked: the rule reads elapsed time, and user-event
+  // still needs real timers to dispatch.
+  const user = userEvent;
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date', 'performance'] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('keeps the participant and their answers on the screen when submitted early', async () => {
+    renderTimed({ ms: 3000, message: tooFast });
+
+    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(noop).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(tooFast);
+    expect(screen.getByLabelText('Name')).toHaveValue('Ada');
+  });
+
+  it('advances with the answers once the duration has passed', async () => {
+    renderTimed({ ms: 3000, message: tooFast });
+
+    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(noop).not.toHaveBeenCalled();
+
+    act(() => vi.advanceTimersByTime(3000));
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(noop).toHaveBeenCalledTimes(1);
+    expect(noop).toHaveBeenCalledWith(expect.objectContaining({ name: 'Ada' }));
+  });
+
+  it('starts the clock again for a new screen', async () => {
+    const first = renderTimed({ ms: 3000, message: tooFast });
+    act(() => vi.advanceTimersByTime(5000));
+    first.unmount();
+
+    renderTimed({ ms: 3000, message: tooFast });
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(noop).not.toHaveBeenCalled();
+    expect(screen.getByRole('alert')).toHaveTextContent(tooFast);
+  });
+
+  it('resolves [[key]] and {{ }} in the message', async () => {
+    renderTimed(
+      { ms: 3000, message: '[[tooFast]] {{$name}}' },
+      { messages: { tooFast } },
+    );
+
+    await user.type(screen.getByLabelText('Name'), 'Ada');
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(`${tooFast} Ada`);
+  });
+
+  it('falls back to the built-in message, localized by the study', async () => {
+    renderTimed(
+      { ms: 3000 },
+      { messages: { 'validation.minDuration': 'Esperá un momento' } },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Esperá un momento');
+  });
+
+  it('falls back to the English built-in message without a dictionary', async () => {
+    renderTimed({ ms: 3000 });
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Please take a moment to read this screen before continuing',
+    );
+  });
+
+  it('does not block a screen without a minimum duration', async () => {
+    renderTimed(undefined);
+
+    await user.click(screen.getByRole('button', { name: 'Continue' }));
+
+    expect(noop).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 });

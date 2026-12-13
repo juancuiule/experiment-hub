@@ -190,6 +190,13 @@ Each response template has its own prop rules, kept as a registry keyed by templ
 - **Code:** `empty-options` (error). An inline option list, or a shared option set in `ExperimentFlow.options`, is empty. The question has nothing to choose, and a required one blocks the run.
 - **Code:** `duplicate-option-value` (error). An inline option list (including `likert-scale`) or a shared option set has two options with the same `value`. The recorded answer cannot tell them apart.
 
+### 4.6 A screen's minimum duration must be a non-negative finite number
+
+`minDuration.ms` is how long a screen must be on display before a submit advances. A negative value never blocks, which hides a typo. `NaN` or `Infinity` blocks the screen forever.
+
+- **Code:** `invalid-min-duration`
+- **Note:** A `$$` or `[[key]]` reference in `minDuration.message` is checked like one in a label (`unavailable-reference`, `unknown-dictionary-key`).
+
 ---
 
 ## 5. `$$` reference availability
@@ -362,6 +369,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `invalid-shape`           | The config does not match the model: a missing or mistyped field, or an unknown node type, edge type or component template |
 | `unreachable-start`       | A start node can never be selected by `selectStartNode`                                 |
 | `invalid-fork-weight`     | A fork weight is zero, negative or not a finite number                                  |
+| `invalid-min-duration`    | A screen's `minDuration.ms` is negative or not a finite number                          |
 | `duplicate-data-key`      | Two response fields that can render together on one screen share a `dataKey`             |
 | `invalid-range`           | A response component's lower bound exceeds its upper bound (or a slider's `min` equals its `max`) |
 | `default-out-of-range`    | A `slider`, `range-slider` or `numeric-input` `defaultValue` lies outside its range (warning) |

@@ -415,7 +415,13 @@ const Flow = z.object({
   nodes: z.array(Node),
   edges: z.array(Edge),
   screens: z
-    .array(z.object({ slug: str, components: z.array(ScreenComponent) }))
+    .array(
+      z.object({
+        slug: str,
+        components: z.array(ScreenComponent),
+        minDuration: z.object({ ms: num, message: str.optional() }).optional(),
+      }),
+    )
     .optional(),
   options: z.record(str, z.array(Option)).optional(),
   dictionary: z.record(str, MessageTree).optional(),

@@ -38,13 +38,23 @@ test.describe('Experiment integration', () => {
     await expect(page.getByLabel("Children's names")).not.toBeVisible();
   });
 
-  test('routes through children screen when user selects Yes for children', async ({ page }) => {
+  // The children screen has minDuration 3000 ms. The page clock runs in
+  // real time after install, and fastForward jumps past the minimum.
+  test('routes through children screen once its minimum duration has passed', async ({ page }) => {
+    await page.clock.install();
+    await page.goto('/e2e');
     await completeConsent(page);
     await page.getByRole('radio', { name: 'Yes' }).click();
     await page.getByLabel('How many children?').fill('2');
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByLabel("Children's names")).toBeVisible();
     await page.getByLabel("Children's names").fill('Alice, Bob');
+    await page.getByRole('button', { name: 'Continue' }).click();
+
+    await expect(page.getByText('Slow down! Check the names first.')).toBeVisible();
+    await expect(page.getByLabel("Children's names")).toHaveValue('Alice, Bob');
+
+    await page.clock.fastForward(3000);
     await page.getByRole('button', { name: 'Continue' }).click();
     await expect(page.getByRole('heading', { name: 'All done!' })).toBeVisible();
   });

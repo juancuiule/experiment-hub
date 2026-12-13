@@ -11,6 +11,33 @@ The top-level `ExperimentFlow` object has four fields:
 - `screens?: FrameworkScreen[]` — screen definitions keyed by `slug`, referenced by `screen` nodes
 - `options?: Record<string, Option[]>` — named shared option sets. Reference them from any `radio`, `checkboxes`, `dropdown`, or `likert-scale` component using the `%name` prefix (e.g. `options: "%agreement-scale"`). Shared option sets must be defined here and the validator (`flow-validation.ts`) will emit `unknown-shared-options` for any `%name` reference that has no matching key.
 
+## Screens
+
+key file: `packages/engine/screen.ts`
+
+A `FrameworkScreen` has three fields:
+
+- `slug: string` — the name `screen` nodes use to show it. Its answers are stored under this name.
+- `components: ScreenComponent[]` — what the screen renders, in order (see [Components](./components.md)).
+- `minDuration?: { ms: number; message?: string }` — how long the screen must be on display before a submit advances.
+
+### Minimum time on a screen
+
+Use `minDuration` when participants must read a screen before they answer, such as an argument they will rate. The rule belongs to the screen, so it holds whichever button submits it.
+
+```ts
+{
+  slug: 'argument-1',
+  minDuration: { ms: 3000, message: '[[tooFast]]' },
+  components: [/* ... */],
+}
+```
+
+- The clock starts when the screen renders in the browser, not when the flow reaches the node. It restarts on every screen, including each iteration of a loop that repeats the same screen.
+- A submit before `ms` has passed does not advance. The screen stays, every answer typed so far stays, and `message` appears under the form. Field validation runs first, so an invalid answer shows its field error instead.
+- `message` is participant text. It may be a `[[key]]` or contain `{{ }}` references, like a label. Without it, the screen shows the built-in `validation.minDuration` message (see [i18n](./i18n.md#built-in-messages)).
+- `ms` must be a non-negative finite number. The validator reports anything else as `invalid-min-duration`.
+
 ## Experiment Flow
 
 key files: `lib/types.ts` and `lib/flow.ts`

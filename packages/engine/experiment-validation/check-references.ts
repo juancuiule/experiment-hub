@@ -460,7 +460,16 @@ function referencesInScreen(
     ),
   ];
 
-  return flatMap(screen.components, available, handlers);
+  return [
+    ...(screen.minDuration?.message
+      ? textErrors(
+          screen.minDuration.message,
+          available,
+          `${context} minDuration message`,
+        )
+      : []),
+    ...flatMap(screen.components, available, handlers),
+  ];
 }
 
 // References used directly on a node (branch conditions, dynamic loop source).

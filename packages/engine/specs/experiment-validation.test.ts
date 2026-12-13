@@ -890,6 +890,70 @@ describe('screen definitions', () => {
   });
 });
 
+describe('screen minimum duration', () => {
+  function timedFlow(minDuration: unknown, extra: Partial<ExperimentFlow> = {}): ExperimentFlow {
+    return {
+      nodes: [start, makeScreen('s1', 'argument'), makeScreen('s2', 'later'), end],
+      edges: [seq('start', 's1'), seq('s1', 's2'), seq('s2', 'end')],
+      screens: [
+        {
+          slug: 'argument',
+          minDuration,
+          components: [
+            { componentFamily: 'response', template: 'text-input', props: { dataKey: 'name', label: 'Name' } },
+            { componentFamily: 'layout', template: 'button', props: {} },
+          ],
+        } as any,
+        {
+          slug: 'later',
+          components: [
+            { componentFamily: 'response', template: 'text-input', props: { dataKey: 'x', label: 'X' } },
+          ],
+        },
+      ],
+      ...extra,
+    };
+  }
+
+  it.each([
+    ['a duration alone', { ms: 3000 }],
+    ['a duration with a message', { ms: 3000, message: 'Read it, {{$name}}' }],
+    ['a zero duration', { ms: 0 }],
+  ])('accepts %s', (_case, minDuration) => {
+    expect(validateExperiment(timedFlow(minDuration))).toEqual([]);
+  });
+
+  it.each([
+    ['a string duration', { ms: '3000' }],
+    ['a missing duration', { message: 'Wait' }],
+    ['a non-string message', { ms: 3000, message: 42 }],
+    ['a bare number', 3000],
+  ])('reports %s as invalid-shape', (_case, minDuration) => {
+    expect(codes(timedFlow(minDuration))).toEqual(['invalid-shape']);
+    expect(messages(timedFlow(minDuration))[0]).toContain('screens[0].minDuration');
+  });
+
+  it.each([-1, NaN, Infinity])('reports ms %s as invalid-min-duration', (ms) => {
+    const errors = validateExperiment(timedFlow({ ms }));
+    expect(errors.map((e) => e.code)).toEqual(['invalid-min-duration']);
+    expect(errors[0].category).toBe('screen');
+    expect(errors[0].message).toContain('"argument"');
+  });
+
+  it('reports a [[key]] in the message that no locale defines', () => {
+    const flow = timedFlow(
+      { ms: 3000, message: '[[tooFast]]' },
+      { dictionary: { es: { other: 'x' } } },
+    );
+    expect(codes(flow)).toContain('unknown-dictionary-key');
+  });
+
+  it('reports a $$ reference in the message that is not written yet', () => {
+    const flow = timedFlow({ ms: 3000, message: 'Wait, {{$$later.x}}' });
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+});
+
 describe('nested node wiring', () => {
   it('does not require sequential edge from branch arm screens inside a loop template', () => {
     const flow: ExperimentFlow = {

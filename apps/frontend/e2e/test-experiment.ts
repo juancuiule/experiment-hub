@@ -117,6 +117,7 @@ export const testExperiment: ExperimentFlow = {
     },
     {
       slug: 'children',
+      minDuration: { ms: 3000, message: 'Slow down! Check the names first.' },
       components: [
         {
           componentFamily: 'response',
