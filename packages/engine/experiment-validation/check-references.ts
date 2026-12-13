@@ -163,13 +163,17 @@ function extractRefs(text: string): string[] {
 type Members = Set<string> | 'any';
 const ITERATION_MEMBERS: Members = new Set(['value', 'index']);
 
-// What a loop's template wrote, relative to one iteration: data keys such as
-// "trial.answer".
-type LoopTemplate = { keys: Set<string> };
+// A loop whose iterations have run: the data path it ran at, and what its
+// template wrote relative to one iteration: the namespaces at the iteration's
+// top level (screen slugs, compute ids) and data keys such as "trial.answer".
+type LoopTemplate = { level: string; names: Set<string>; keys: Set<string> };
 
 type Available = {
   // Used at node and screen level
   dataKeys: Set<string>; // => referenced by $$
+  // Every data path a node has written under (a screen slug, a compute or
+  // data node id), including ones whose keys are only known at runtime
+  namespaces: Set<string>;
   loops: Map<string, Members>; // => referenced by @
   // Loops whose iterations are guaranteed to have run (for loop-aggregate)
   completedLoops: Map<string, LoopTemplate>;
@@ -479,6 +483,50 @@ function referencesInNode(node: FrameworkNode): string[] {
   }
 }
 
+// loop-aggregate and collect-loop read context.data at the compute node's own
+// data path, under the loop id (formulas.ts), so the loop must have run
+// before the compute node, at the same level, and a collect-loop screen must
+// be one the loop template writes.
+function loopPlacementErrors(
+  formula: Extract<Formula, { type: 'loop-aggregate' | 'collect-loop' }>,
+  template: LoopTemplate | undefined,
+  level: string,
+  context: string,
+): ValidationError[] {
+  if (!template) {
+    return [
+      {
+        code: 'loop-not-completed',
+        category: 'reference',
+        message: `${context} ${formula.type} reads loop "${formula.loopId}", which is not guaranteed to have run before this compute node`,
+      },
+    ];
+  }
+  if (template.level !== level) {
+    return [
+      {
+        code: 'loop-level-mismatch',
+        category: 'reference',
+        message: `${context} ${formula.type} runs at "${level || '(top level)'}" but loop "${formula.loopId}" ran at "${template.level || '(top level)'}"; its data is not under this compute node's data path`,
+      },
+    ];
+  }
+  if (
+    formula.type === 'collect-loop' &&
+    formula.screen !== undefined &&
+    !template.names.has(formula.screen)
+  ) {
+    return [
+      {
+        code: 'unknown-loop-screen',
+        category: 'reference',
+        message: `${context} collect-loop reads screen "${formula.screen}", which loop "${formula.loopId}"'s template does not write`,
+      },
+    ];
+  }
+  return [];
+}
+
 // References can be used in many places in the experiment definition: component
 // props, edge/branch conditions, compute formulas, loop sources. This walk
 // collects which values are in scope at each point and reports references that
@@ -503,11 +551,18 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
   ): Available {
     rawErrors.push(
       ...overwriteErrors(writer, written, available.dataKeys),
-      ...namespaceErrors(writer, namespace, written, available.dataKeys),
+      ...namespaceErrors(
+        writer,
+        namespace,
+        written,
+        available.dataKeys,
+        available.namespaces,
+      ),
     );
     return {
       ...available,
       dataKeys: new Set([...available.dataKeys, ...written]),
+      namespaces: new Set([...available.namespaces, namespace]),
     };
   }
 
@@ -536,6 +591,7 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
   ): Available {
     const available: Available = {
       dataKeys: _available.dataKeys,
+      namespaces: _available.namespaces,
       loops: _available.loops,
       completedLoops: _available.completedLoops,
       // screenKeys and forEach reference values produced inside a screen (or
@@ -617,6 +673,7 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
             (acc, result) => ({
               ...acc,
               dataKeys: new Set([...acc.dataKeys, ...result.dataKeys]),
+              namespaces: new Set([...acc.namespaces, ...result.namespaces]),
               completedLoops: new Map([
                 ...acc.completedLoops,
                 ...result.completedLoops,
@@ -702,6 +759,15 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
                 category: 'reference',
                 message: `Compute "${node.id}" output "${outputKey}" ${formula.type} references loop "${formula.loopId}" which is not a loop node in this experiment`,
               });
+            } else {
+              rawErrors.push(
+                ...loopPlacementErrors(
+                  formula,
+                  available.completedLoops.get(formula.loopId),
+                  dataPath.join('.'),
+                  `Compute "${node.id}" output "${outputKey}"`,
+                ),
+              );
             }
           }
 
@@ -764,7 +830,12 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           };
           // Walk the template once per iteration data path and keep what it
           // wrote, relative to the iteration, for loop-aggregate fields.
-          const templateKeys = new Set<string>();
+          const template: LoopTemplate = {
+            level: dataPath.join('.'),
+            names: new Set(),
+            keys: new Set(),
+          };
+          const namespaces = new Set(available.namespaces);
           const walkIteration = (iterationPath: string[]) => {
             const iterPrefix = `${iterationPath.join('.')}.`;
             const result = walkFrom(
@@ -774,7 +845,13 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
             );
             result.dataKeys.forEach((k) => {
               if (k.startsWith(iterPrefix)) {
-                templateKeys.add(k.slice(iterPrefix.length));
+                template.keys.add(k.slice(iterPrefix.length));
+              }
+            });
+            result.namespaces.forEach((n) => {
+              namespaces.add(n);
+              if (n.startsWith(iterPrefix)) {
+                template.names.add(n.slice(iterPrefix.length).split('.')[0]);
               }
             });
             return result;
@@ -809,9 +886,10 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
           }
           afterLoop = {
             ...afterLoop,
+            namespaces,
             completedLoops: new Map([
               ...available.completedLoops,
-              [node.id, { keys: templateKeys }],
+              [node.id, template],
             ]),
           };
         }
@@ -826,6 +904,7 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
 
   const initialAvailable: Available = {
     dataKeys: new Set(),
+    namespaces: new Set(),
     loops: new Map(),
     completedLoops: new Map(),
     screenKeys: new Set(),

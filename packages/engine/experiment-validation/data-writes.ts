@@ -33,11 +33,12 @@ export function namespaceErrors(
   writer: string,
   namespace: string,
   written: string[],
-  earlier: Set<string>,
+  earlierKeys: Set<string>,
+  earlierNamespaces: Set<string>,
 ): ValidationError[] {
-  const shared = [...earlier].some((e) => e.startsWith(`${namespace}.`));
+  const shared = [...earlierNamespaces].some((n) => overlaps(namespace, n));
   const overwrites = written.some((k) =>
-    [...earlier].some((e) => overlaps(k, e)),
+    [...earlierKeys].some((e) => overlaps(k, e)),
   );
   return written.length > 0 && shared && !overwrites
     ? [
