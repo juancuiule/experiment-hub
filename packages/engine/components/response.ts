@@ -2,8 +2,10 @@ import { BaseComponent } from '.';
 
 /**
  * Props shared by every response component. `dataKey` is where the collected
- * value is stored; `required` blocks advancing until filled; `errorMessage` is
- * the fallback message for the `required` check (per-rule messages override it).
+ * value is stored; `required` (default `true`) blocks advancing until filled,
+ * and `required: false` lets an empty answer skip every other rule;
+ * `errorMessage` is the message for the `required` check only (other rules use
+ * their own `errorMessage` or a built-in, localizable message).
  */
 type ResponseComponentBaseProps = {
   dataKey: string;
@@ -178,7 +180,8 @@ export type OptionsSource =
  * Single selection from a dropdown list. `options` accepts any `OptionsSource`.
  * `randomize` shuffles options per participant (respecting each option's
  * `anchor`) and records the shown order under `<dataKey>:order`;
- * `reshuffleInLoop` controls reshuffling per loop iteration (default `true`).
+ * `reshuffleInLoop` controls reshuffling per loop iteration (default `false`:
+ * the first shuffled order is kept).
  *
  * Collected value: `string` (the selected option's `value`).
  */
@@ -235,7 +238,7 @@ export type CheckboxesComponent = BaseResponseComponent<
  * value is expected. `min`/`max`/`step` constrain the input; `defaultValue`
  * pre-fills it.
  *
- * Collected value: `number`.
+ * Collected value: `number`, or `null` when an optional input is left empty.
  */
 export type NumericInputComponent = BaseResponseComponent<
   'numeric-input',

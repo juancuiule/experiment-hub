@@ -33,8 +33,9 @@ export type ConditionalComponent = BaseControlComponent<
  * Renders `component` once per item in a list, all on the same screen (the
  * render-level analogue of a `loop` node). `id` names the iteration so the
  * template can reference the current item via `{{#id.value}}` / `{{#id.index}}`
- * (note the `#` prefix). Items come from inline `values` (static) or a
- * `$$`/`$`/`@`/`#` `dataKey` (dynamic).
+ * (note the `#` prefix). `index` is the item's source position, also when
+ * `randomized` changes the shown order. Items come from inline `values`
+ * (static) or a `$$`/`$`/`@`/`#` `dataKey` (dynamic).
  *
  * `randomized` shuffles items once at screen entry, recording the order in form
  * data as `<id>:order`; it is invalid on a `dynamic` for-each using the `$`
