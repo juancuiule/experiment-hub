@@ -17,9 +17,14 @@ import { Context } from './types';
 const orderSchema = z.array(z.string()).optional();
 
 // Pick the per-field zod schema for a Field, given its source.
-function fieldSchema(source: Field['source']): z.ZodTypeAny {
+function fieldSchema(
+  source: Field['source'],
+  messages: Context['messages'],
+): z.ZodTypeAny {
   if (isButtonPayload(source)) return z.unknown().optional();
-  return isOrderMarker(source) ? orderSchema : buildFieldSchema(source);
+  return isOrderMarker(source)
+    ? orderSchema
+    : buildFieldSchema(source, messages);
 }
 
 export function buildSchemaFromFields(fields: Field[], context: Context) {
@@ -34,9 +39,11 @@ export function buildSchemaFromFields(fields: Field[], context: Context) {
   // Base shape: static fields with no gate get their real schema. Gated
   // static fields and dynamic fields get permissive placeholders; the
   // superRefine below validates them properly when their gate evaluates true.
+  const { messages } = context;
   const shape: Record<string, z.ZodTypeAny> = {};
   for (const f of staticFields) {
-    shape[f.key] = f.gate === null ? fieldSchema(f.source) : z.any().optional();
+    shape[f.key] =
+      f.gate === null ? fieldSchema(f.source, messages) : z.any().optional();
   }
 
   const baseSchema = z.object(shape).passthrough();
@@ -55,14 +62,14 @@ export function buildSchemaFromFields(fields: Field[], context: Context) {
     // Gated static: gate is already resolved; just evaluate.
     for (const f of gatedStatic) {
       if (!evaluateCondition(f.gate, fullContext)) continue;
-      addParseIssues(ctx, fieldSchema(f.source), data[f.key], f.key);
+      addParseIssues(ctx, fieldSchema(f.source, messages), data[f.key], f.key);
     }
 
     // Dynamic: walk the loop chain, then resolve+evaluate gate (if present)
     // per iteration before validating.
     for (const f of dynamicFields) {
       // Hoisted: same schema for every iteration of this field.
-      const schema = fieldSchema(f.source);
+      const schema = fieldSchema(f.source, messages);
       iterateLoops(f.loops, fullContext, (loopCtx) => {
         if (f.gate !== null) {
           const resolved = resolveCondition(f.gate, loopCtx);

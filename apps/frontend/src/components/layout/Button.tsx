@@ -1,6 +1,7 @@
 'use client';
 
 import { ButtonComponent } from '@experiment-hub/engine/components/layout';
+import { builtinMessage } from '@experiment-hub/engine/i18n';
 import { resolveValuesInString } from '@experiment-hub/engine/resolve';
 import { Context, ContextData } from '@experiment-hub/engine/types';
 import { UseFormReturn } from 'react-hook-form';
@@ -14,9 +15,10 @@ type Props = {
 };
 
 export function Button({ component, isLoading, context, form }: Props) {
-  const text = component.props.text
-    ? resolveValuesInString(component.props.text, context)
-    : 'Continue';
+  const text = resolveValuesInString(
+    component.props.text || builtinMessage('ui.continue', context.messages),
+    context,
+  );
 
   return (
     <div className={twMerge(component.props.alignBottom ? 'mt-auto pt-5' : '')}>

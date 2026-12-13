@@ -98,6 +98,7 @@ export function LikertScale({
             })}
           </RadioGroupPrimitive.Root>
           <FieldError
+            context={context}
             message={errors[dataKey]?.message as string | undefined}
           />
         </div>

@@ -26,7 +26,7 @@ export function TimeInput({ component, form, context }: Props) {
         {component.props.label}
       </Label>
       <Input id={dataKey} {...register(dataKey)} type="time" />
-      <FieldError message={errors[dataKey]?.message as string | undefined} />
+      <FieldError context={context} message={errors[dataKey]?.message as string | undefined} />
     </div>
   );
 }

@@ -59,6 +59,7 @@ export function SingleCheckbox({ component, form, context }: Props) {
             </Label>
           </div>
           <FieldError
+            context={context}
             message={errors[dataKey]?.message as string | undefined}
           />
         </div>

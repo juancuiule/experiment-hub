@@ -54,8 +54,8 @@ A collapsible expand/collapse block. The `title` is always visible; clicking it 
 Response components collect data from the participant. All response components share these base props in addition to their own:
 
 - `dataKey: string` — the key under which the collected value will be stored
-- `required?: boolean` — whether the field must be filled before advancing
-- `errorMessage?: string` — fallback error message shown when `required` is not met. Individual validation rules (e.g. `minLength`, `pattern`) each carry their own `errorMessage` and take precedence over this one.
+- `required?: boolean` — whether the field must be filled before advancing. Defaults to `true`; set `required: false` to make a field optional. An optional field left empty skips its other rules (`minLength`, `pattern`, `min`, …) and submits its empty value (`''`, `null` for `numeric-input`).
+- `errorMessage?: string` — error message shown when `required` is not met (for `checkboxes`, when fewer than `min` are selected). Other rules (e.g. `minLength`, `pattern`, `min`, `max`) show their own message: the rule's `errorMessage` when it has one, otherwise a built-in message. Supports `[[key]]` and `{{ }}`; built-in messages are localizable (see `docs/i18n.md`).
 - `labelTooltip?: string` — when set, renders an info icon next to the component's label; hovering the icon reveals this tooltip text.
 
 ### `slider`
@@ -117,7 +117,7 @@ Collects a single line of free-form text.
 Validation (each with its own `errorMessage`):
 - `minLength?: { value: number; errorMessage?: string }`
 - `maxLength?: { value: number; errorMessage?: string }`
-- `pattern?: { value: string; errorMessage?: string }` — a regex pattern the input must match
+- `pattern?: { value: string; errorMessage?: string }` — a regex pattern the input must match. An invalid regex is ignored at runtime (the field behaves as if it had no pattern).
 
 Collected value: `string`
 
@@ -132,7 +132,7 @@ Collects a multi-line free-form text response. Use instead of `text-input` when 
 Validation (each with its own `errorMessage`):
 - `minLength?: { value: number; errorMessage?: string }`
 - `maxLength?: { value: number; errorMessage?: string }` — when set, a character counter is shown to the participant
-- `pattern?: { value: string; errorMessage?: string }` — a regex pattern the input must match
+- `pattern?: { value: string; errorMessage?: string }` — a regex pattern the input must match. An invalid regex is ignored at runtime (the field behaves as if it had no pattern).
 
 Collected value: `string`
 
@@ -165,7 +165,7 @@ Collects a single selection from a dropdown list.
   - `` `%name` `` — named shared option set defined in `ExperimentFlow.options`
   - `{ source: DataRef; labelKey: string }` — maps collected string values to dictionary labels. `source` is any `$$`, `@`, or `$` reference that resolves to a string array; `labelKey` is a dictionary namespace prefix. For each value `v`, the displayed label is `[[labelKey.v]]`, resolved from the active locale. Use this when options come from a previous selection (e.g. checkboxes) and the values need human-readable labels from the dictionary.
 - `randomize?: boolean` — if true, the order of options is shuffled for each participant.
-- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`, default) or keep the first shuffled order (`false`).
+- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`) or keep the first shuffled order (`false`, default).
 
 **Anchoring options** (`anchor` field on `Option`): When `randomize: true`, individual options can be pinned to a fixed position using `anchor`:
 - `anchor: "last"` — the option always appears at the end of the list (e.g. "None of the above", "Other")
@@ -181,7 +181,7 @@ Collects a single selection displayed as a radio button list.
 - `label: string`
 - `options: OptionsSource` — the option list. Accepts the same variants as `dropdown` above, including `anchor` and `tooltip` on individual `Option` objects.
 - `randomize?: boolean` — if true, the order of options is shuffled for each participant.
-- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`, default) or keep the first shuffled order (`false`).
+- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`) or keep the first shuffled order (`false`, default).
 - `direction?: "vertical" | "horizontal"` — layout direction for the option list. Defaults to `"vertical"` (stacked). Use `"horizontal"` for short, repetitive labels where a wrapping row layout saves vertical space.
 
 Collected value: `string` — the `value` of the selected option. Reference as `$$screenSlug.dataKey`. When `randomize: true`, the shuffled order is stored as `dataKey:order`.
@@ -195,7 +195,7 @@ Collects one or more selections from a list of checkboxes.
 - `min?: number` — minimum number of options that must be selected
 - `max?: number` — maximum number of options that can be selected
 - `randomize?: boolean` — if true, the order of options is shuffled for each participant.
-- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`, default) or keep the first shuffled order (`false`).
+- `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`) or keep the first shuffled order (`false`, default).
 
 Collected value: `string[]` — array of selected option values. Reference as `$$screenSlug.dataKey`. When `randomize: true`, the shuffled order is stored as `dataKey:order`.
 
@@ -210,7 +210,7 @@ Collects a numeric value via a typed input field. Unlike `slider`, this does not
 - `step?: number` — increment step for browser controls
 - `defaultValue?: number`
 
-Collected value: `number`
+Collected value: `number`, or `null` when an optional input is left empty.
 
 ### `likert-scale`
 
@@ -276,7 +276,7 @@ Renders a component template once per item in a list. Mirrors the `loop` node bu
 - `type: "static" | "dynamic"`
 - For `static`: `values: string[]` — explicit list of values to iterate over
 - For `dynamic`: `dataKey` — a `$$`, `$`, `@`, or `#` reference to a collected array to iterate over
-- `component: ScreenComponent` — the template component rendered for each item. Inside this template, use `{{#foreachId.value}}` and `{{#foreachId.index}}` (with the `#` prefix) to access the current iteration's value and index. The `dataKey` of response components inside a for-each template typically contains `{{#id.value}}` to produce a unique key per item (e.g. `"rating-{{#fe.value}}"`).
+- `component: ScreenComponent` — the template component rendered for each item. Inside this template, use `{{#foreachId.value}}` and `{{#foreachId.index}}` (with the `#` prefix) to access the current iteration's value and index. `index` is the item's position in the source list (`values` or the `dataKey` array), not its shown position, so keys built from it are the same for every participant even when `randomized: true`. The `dataKey` of response components inside a for-each template typically contains `{{#id.value}}` to produce a unique key per item (e.g. `"rating-{{#fe.value}}"`).
 - `randomized?: boolean` — when `true`, the values are shuffled once at screen entry and rendered in that order. The presentation order is recorded in submitted form data as `<id>:order` (an array of the displayed values), mirroring the `<dataKey>:order` mechanism for randomized response options. All iterations still render simultaneously on the same screen — this only affects visual order. Invalid on a `dynamic` for-each whose `dataKey` uses the `$` prefix (live form state is not resolvable at screen entry); `$$`, `@`, and `#` prefixes are supported.
 - `reshuffleInLoop?: boolean` — when the for-each is inside a loop and `randomized: true`, controls whether the order is reshuffled on each loop iteration (`true`) or kept stable across iterations (`false`, default).
 

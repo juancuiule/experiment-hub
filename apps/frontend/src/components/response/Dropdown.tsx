@@ -5,6 +5,7 @@ import {
   DropdownComponent,
   Option,
 } from '@experiment-hub/engine/components/response';
+import { builtinMessage } from '@experiment-hub/engine/i18n';
 import { resolveOptions, resolveValuesInString } from '@experiment-hub/engine/resolve';
 import { Context, ContextData } from '@experiment-hub/engine/types';
 import * as SelectPrimitive from '@radix-ui/react-select';
@@ -45,7 +46,12 @@ export function Dropdown({ component, form, context, sharedOptions }: Props) {
               id={dataKey}
               className="border-border-default focus:border-content-active data-placeholder:text-content-secondary flex w-full items-center justify-between border-b pt-1 pb-1 text-sm transition-[border-color] duration-150 ease-out outline-none"
             >
-              <SelectPrimitive.Value placeholder="Select one" />
+              <SelectPrimitive.Value
+                placeholder={resolveValuesInString(
+                  builtinMessage('ui.selectOne', context.messages),
+                  context,
+                )}
+              />
               <SelectPrimitive.Icon>
                 <ChevronDown className="text-content-secondary size-4" strokeWidth={1.5} />
               </SelectPrimitive.Icon>
@@ -79,6 +85,7 @@ export function Dropdown({ component, form, context, sharedOptions }: Props) {
             </SelectPrimitive.Portal>
           </SelectPrimitive.Root>
           <FieldError
+            context={context}
             message={errors[dataKey]?.message as string | undefined}
           />
         </div>

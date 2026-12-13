@@ -2,6 +2,7 @@
 
 import { ScreenComponent } from '@experiment-hub/engine/components';
 import { Option } from '@experiment-hub/engine/components/response';
+import { resolveValuesInString } from '@experiment-hub/engine/resolve';
 import { Context, ContextData } from '@experiment-hub/engine/types';
 import { Info } from 'lucide-react';
 import { UseFormReturn } from 'react-hook-form';
@@ -47,11 +48,19 @@ export function Tooltip({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function FieldError({ message }: { message?: string }) {
+// Messages may be author-written `[[key]]` / `{{ }}` strings, so they are
+// piped in the field's own context like any other participant-facing text.
+export function FieldError({
+  message,
+  context,
+}: {
+  message?: string;
+  context: Context;
+}) {
   if (!message) return null;
   return (
     <p role="alert" aria-live="polite" className="text-error mt-1 text-xs">
-      {message}
+      {resolveValuesInString(message, context)}
     </p>
   );
 }

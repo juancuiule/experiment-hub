@@ -39,7 +39,7 @@ export function NumericInput({ component, form, context }: Props) {
         max={component.props.max}
         step={component.props.step}
       />
-      <FieldError message={errors[dataKey]?.message as string | undefined} />
+      <FieldError context={context} message={errors[dataKey]?.message as string | undefined} />
     </div>
   );
 }

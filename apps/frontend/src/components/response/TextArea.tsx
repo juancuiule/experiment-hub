@@ -38,7 +38,7 @@ export function TextArea({ component, form, context }: Props) {
           'resize-none',
         )}
       />
-      <FieldError message={errors[dataKey]?.message as string | undefined} />
+      <FieldError context={context} message={errors[dataKey]?.message as string | undefined} />
     </div>
   );
 }
