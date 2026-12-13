@@ -4154,3 +4154,168 @@ describe('loop-aggregate and collect-loop placement', () => {
     expect(codes(loopThenCompute([collect('nope')]))).toContain('unknown-loop-screen');
   });
 });
+
+describe('condition structure everywhere a condition is evaluated', () => {
+  const emptyAnd = { type: 'and' as const, conditions: [] };
+
+  it('reports an empty and/or in a conditional component', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [
+        {
+          slug: 'q',
+          components: [
+            {
+              componentFamily: 'control',
+              template: 'conditional',
+              props: { if: emptyAnd, then: richText('shown') },
+            },
+          ],
+        },
+      ],
+    );
+    expect(codes(flow)).toContain('condition-empty');
+  });
+
+  it.each([
+    ['count where', { type: 'count', inputs: ['$$q.a'], where: emptyAnd }],
+    [
+      'conditional formula',
+      { type: 'conditional', condition: { type: 'or', conditions: [] }, then: 1, else: 0 },
+    ],
+    [
+      'loop-aggregate where',
+      { type: 'loop-aggregate', loopId: 'L', op: 'count', where: emptyAnd },
+    ],
+  ])('reports an empty and/or in a %s', (_where, formula) => {
+    const flow = loopThenCompute([{ outputKey: 'x', formula }]);
+    expect(codes(flow)).toContain('condition-empty');
+  });
+});
+
+describe('response dataKeys within one screen', () => {
+  const button = (dataKey: string) => ({
+    componentFamily: 'layout' as const,
+    template: 'button' as const,
+    props: { text: 'Go', payload: { dataKey, value: 1 } },
+  });
+  const conditional = (then: any, otherwise?: any) => ({
+    componentFamily: 'control' as const,
+    template: 'conditional' as const,
+    props: {
+      if: { type: 'simple' as const, operator: 'eq' as const, dataKey: '$a' as const, value: 1 },
+      then,
+      ...(otherwise ? { else: otherwise } : {}),
+    },
+  });
+  const onScreen = (components: any[]) =>
+    linear([makeScreen('s-q', 'q')], [{ slug: 'q', components }]);
+
+  it('reports two response components with the same dataKey', () => {
+    expect(codes(onScreen([numberField('a'), numberField('a')]))).toContain(
+      'duplicate-data-key',
+    );
+  });
+
+  it('reports a button payload that writes over a response field', () => {
+    expect(codes(onScreen([numberField('a'), button('a')]))).toContain(
+      'duplicate-data-key',
+    );
+  });
+
+  it('reports a field inside a conditional that repeats a field outside it', () => {
+    expect(
+      codes(onScreen([numberField('a'), numberField('b'), conditional(numberField('b'))])),
+    ).toContain('duplicate-data-key');
+  });
+
+  it('accepts the same dataKey on the two arms of one conditional', () => {
+    const flow = onScreen([
+      numberField('a'),
+      conditional(numberField('b'), numberField('b')),
+    ]);
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports a static for-each whose iterations share a dataKey', () => {
+    const forEach = (dataKey: string) => ({
+      componentFamily: 'control' as const,
+      template: 'for-each' as const,
+      props: { type: 'static' as const, values: ['x', 'y'], id: 'fe', component: numberField(dataKey) },
+    });
+    expect(codes(onScreen([forEach('same')]))).toContain('duplicate-data-key');
+    expect(validateExperiment(onScreen([forEach('v-{{#fe.value}}')]))).toEqual([]);
+  });
+});
+
+describe('fork weights', () => {
+  function forkFlow(weights: Array<number | undefined>): ExperimentFlow {
+    const forks = weights.map((weight, i) => ({ id: `f${i}`, name: `f${i}`, weight }));
+    return {
+      nodes: [
+        start,
+        { id: 'fork', type: 'fork', props: { name: 'fork', forks } },
+        ...forks.map((f) => makeScreen(`s-${f.id}`, 'arm')),
+        end,
+      ],
+      edges: [
+        seq('start', 'fork'),
+        ...forks.map((f) => ({ type: 'fork-edge' as const, from: `fork.${f.id}` as const, to: `s-${f.id}` })),
+        ...forks.map((f) => seq(`s-${f.id}`, 'end')),
+      ],
+      screens: [{ slug: 'arm', components: [] }],
+    };
+  }
+
+  it('accepts positive and omitted weights', () => {
+    expect(validateExperiment(forkFlow([2, undefined]))).toEqual([]);
+  });
+
+  it.each([0, -1, NaN, Infinity])('reports weight %s', (weight) => {
+    expect(codes(forkFlow([1, weight]))).toContain('invalid-fork-weight');
+  });
+});
+
+describe('start node selection', () => {
+  const withParam = (id: string, key: string, value: string) => ({
+    id,
+    type: 'start' as const,
+    props: { name: id, param: { key, value } },
+  });
+
+  function startsFlow(starts: ExperimentFlow['nodes']): ExperimentFlow {
+    return {
+      nodes: [...starts, makeScreen('s1', 'welcome'), end],
+      edges: [...starts.map((s) => seq(s.id, 's1')), seq('s1', 'end')],
+      screens: [{ slug: 'welcome', components: [] }],
+    };
+  }
+
+  it('accepts a default start followed by starts with distinct params', () => {
+    const flow = startsFlow([
+      start,
+      withParam('a', 'condition', 'A'),
+      withParam('b', 'condition', 'B'),
+    ]);
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it.each([
+    ['two starts with the same param', [withParam('a', 'c', 'A'), withParam('b', 'c', 'A')]],
+    ['two starts without a param', [start, { ...start, id: 'start2' }]],
+    ['a param-less start after a param start', [withParam('a', 'c', 'A'), start]],
+    ['a start after a wildcard on the same key', [withParam('a', 'c', ''), withParam('b', 'c', 'B')]],
+  ])('reports %s', (_case, starts) => {
+    expect(codes(startsFlow(starts))).toContain('unreachable-start');
+  });
+});
+
+describe('data node termination', () => {
+  it('reports a top-level data node with no sequential edge', () => {
+    const flow: ExperimentFlow = {
+      nodes: [start, { id: 'd', type: 'data', props: { name: 'd', data: { x: 1 } } }, end],
+      edges: [seq('start', 'd')],
+    };
+    expect(codes(flow)).toContain('missing-edge');
+  });
+});
