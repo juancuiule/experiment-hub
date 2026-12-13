@@ -1289,6 +1289,113 @@ describe('buildSchemaFromFields — superRefine, dynamic for-each', () => {
   });
 });
 
+describe('conditional gates compare against the value a reference points to', () => {
+  const required: ScreenComponent = {
+    componentFamily: 'response',
+    template: 'text-input',
+    props: { dataKey: 'detail', label: 'Detail', required: true },
+  };
+  const gatedOn = (value: string): ScreenComponent => ({
+    componentFamily: 'control',
+    template: 'conditional',
+    props: {
+      if: { type: 'simple', operator: 'eq', dataKey: '$answer', value },
+      then: required,
+    },
+  });
+  const validates = (
+    components: ScreenComponent[],
+    context: Parameters<typeof buildScreenBindings>[1],
+    data: Record<string, unknown>,
+  ) => buildScreenBindings(components, context).schema.safeParse(data).success;
+
+  it('a $$ value reads earlier data', () => {
+    const context = { data: { profile: { country: 'AR' } } };
+    const gate = [gatedOn('$$profile.country')];
+
+    expect(validates(gate, context, { answer: 'AR', detail: '' })).toBe(false);
+    expect(validates(gate, context, { answer: 'UY', detail: '' })).toBe(true);
+  });
+
+  it('an @ value reads the current loop item', () => {
+    const context = { loopData: { L: { value: 'tea', index: 0 } } };
+    const gate = [gatedOn('@L.value')];
+
+    expect(validates(gate, context, { answer: 'tea', detail: '' })).toBe(false);
+    expect(validates(gate, context, { answer: 'milk', detail: '' })).toBe(true);
+  });
+
+  it('a $ value reads another answer on the same screen', () => {
+    const gate = [gatedOn('$confirm')];
+
+    expect(validates(gate, {}, { answer: 'x', confirm: 'x', detail: '' })).toBe(
+      false,
+    );
+    expect(validates(gate, {}, { answer: 'x', confirm: 'y', detail: '' })).toBe(
+      true,
+    );
+  });
+
+  const forEachGatedOn = (value: string): ScreenComponent => ({
+    componentFamily: 'control',
+    template: 'for-each',
+    props: {
+      type: 'static',
+      id: 'items',
+      values: ['a', 'b'],
+      component: {
+        componentFamily: 'control',
+        template: 'conditional',
+        props: {
+          if: {
+            type: 'simple',
+            operator: 'eq',
+            dataKey: '$answer_{{#items.value}}',
+            value,
+          },
+          then: {
+            componentFamily: 'response',
+            template: 'text-input',
+            props: {
+              dataKey: 'detail_{{#items.value}}',
+              label: 'Detail',
+              required: true,
+            },
+          },
+        },
+      },
+    },
+  });
+
+  it('a $ value inside a static for-each reads the submitted answer', () => {
+    const gate = [forEachGatedOn('$confirm')];
+    const base = { confirm: 'x', detail_a: '', detail_b: 'ok' };
+
+    expect(validates(gate, {}, { ...base, answer_a: 'x', answer_b: 'y' })).toBe(
+      false,
+    );
+    expect(validates(gate, {}, { ...base, answer_a: 'y', answer_b: 'x' })).toBe(
+      true,
+    );
+  });
+
+  it('a referenced answer that starts with a sigil is not dereferenced again', () => {
+    const context = { data: { budget: { max: '$100' } } };
+    const top = [gatedOn('$$budget.max')];
+    const inForEach = [forEachGatedOn('$$budget.max')];
+
+    expect(validates(top, context, { answer: '$100', detail: '' })).toBe(false);
+    expect(
+      validates(inForEach, context, {
+        answer_a: '$100',
+        detail_a: '',
+        answer_b: 'other',
+        detail_b: '',
+      }),
+    ).toBe(false);
+  });
+});
+
 describe('text-input', () => {
   it('passes a non-empty string when required', () => {
     const schema = buildSchema(
