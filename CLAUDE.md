@@ -57,7 +57,8 @@ packages/engine/             # Pure TypeScript engine — zero React imports
     index.ts                 # Re-exports
   experiment-validation/     # Static graph validator (directory)
     index.ts                 # validateExperiment() — exports ValidationError[]
-    check-*.ts               # 10 individual check modules
+    shape.ts                 # Zod model of ExperimentFlow, parsed first (invalid-shape)
+    check-*.ts               # Individual semantic check modules
     validate-condition-structure.ts
   types.ts                   # ExperimentFlow, FlowStep, State, Context — all core types
   nodes.ts                   # Node type interfaces (start, checkpoint, screen, branch,
