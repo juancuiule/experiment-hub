@@ -10,7 +10,7 @@ function ExperimentCard({
   return (
     <a
       href={`/experiments/${slug}`}
-      className="hover:bg-background-surface block rounded border px-2 py-1"
+      className="bg-background-surface border-border-default hover:border-content-active block rounded-lg border p-3 transition-[border-color] duration-150 ease-out"
     >
       <span className="text-sm font-semibold">{slug}</span>
       <div>

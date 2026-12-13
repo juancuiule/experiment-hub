@@ -71,7 +71,7 @@ export function Slider({ component, form, context }: Props) {
                   style={{
                     left: `calc(${percent}% + ${8 * (1 - (2 * percent) / 100)}px)`,
                   }}
-                  className="pointer-events-none absolute bottom-7 z-50 flex origin-bottom -translate-x-1/2 scale-95 flex-col items-center opacity-0 transition-[opacity,transform] duration-150 ease-out group-focus-within:scale-100 group-focus-within:opacity-100 group-active:scale-100 group-active:opacity-100"
+                  className="pointer-events-none absolute bottom-7 z-50 flex origin-bottom -translate-x-1/2 scale-95 flex-col items-center opacity-0 transition-[opacity,scale] duration-150 ease-out group-focus-within:scale-100 group-focus-within:opacity-100 group-active:scale-100 group-active:opacity-100"
                 >
                   <div className="bg-content-active text-content-inverted rounded-md px-2 py-1 text-sm font-medium whitespace-nowrap tabular-nums shadow-md">
                     {formatTooltipValue(thumbPosition, tooltipConfig)}
