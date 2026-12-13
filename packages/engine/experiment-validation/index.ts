@@ -12,11 +12,17 @@ import { checkDictionaryReferences } from './check-dictionary-references';
 import { checkConditions } from './check-conditions';
 import { checkScreenDataKeys } from './check-screen-data-keys';
 import { checkStartNodes } from './check-start-nodes';
+import { checkShape } from './shape';
 import { ValidationError } from './types';
 
 export type { ErrorCategory, ValidationError } from './types';
 
-export function validateExperiment(flow: ExperimentFlow): ValidationError[] {
+// The publish gate: `input` is untyped JSON until its shape parses. The
+// semantic checks run only on configs that match the model.
+export function validateExperiment(input: unknown): ValidationError[] {
+  const shapeErrors = checkShape(input);
+  if (shapeErrors.length > 0) return shapeErrors;
+  const flow = input as ExperimentFlow;
   return [
     ...checkNodes(flow),
     ...checkConditions(flow),
