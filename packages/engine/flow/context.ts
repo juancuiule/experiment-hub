@@ -1,3 +1,5 @@
+import { LoopNode } from '../nodes';
+import { getValue } from '../resolve';
 import { Context } from '../types';
 
 // Arrays are replaced wholesale, not recursively merged.
@@ -35,4 +37,20 @@ export function withoutCurrentItem(context: Context, loopId: string): Context {
   const loopData = { ...context.loopData };
   delete loopData[loopId];
   return { ...context, loopData };
+}
+
+/**
+ * Resolve a loop node's iteration values. Static loops use their literal
+ * `values`; dynamic loops read `dataKey` from context. The dynamic source is
+ * runtime-checked: a non-array value (e.g. a participant submitted a string or
+ * object) resolves to an empty list so the loop is skipped rather than crashing
+ * on `.length` / `.map`.
+ */
+export function resolveLoopValues(
+  props: LoopNode['props'],
+  context: Context,
+): (string | Record<string, unknown>)[] {
+  if (props.type === 'static') return props.values;
+  const resolved = getValue(props.dataKey, context);
+  return Array.isArray(resolved) ? resolved : [];
 }

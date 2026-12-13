@@ -80,9 +80,11 @@ export type InPathState = {
   children: FrameworkNode[];
   step: number;
   innerState: State;
+  // Stepper position, in screens shown inside this path (at any depth):
+  // screens already submitted, and that count plus the current screen plus the
+  // screens still to come. The total is recounted every time the path settles.
   visibleStep: number;
   visibleTotal: number;
-  visibleBranchContributions: Record<string, number>;
 };
 export type InLoopState = {
   type: 'in-loop';

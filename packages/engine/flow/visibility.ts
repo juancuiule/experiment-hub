@@ -1,12 +1,19 @@
 import { Condition } from '../conditions';
-import { BranchNode, FrameworkNode } from '../nodes';
+import { FrameworkNode, LoopNode } from '../nodes';
 import { getValue } from '../resolve';
-import { Context, ExperimentFlow } from '../types';
-import { getNode, getNextSequentialNode, getWinnerNode } from './graph';
+import { Context, ExperimentFlow, InPathState, State } from '../types';
+import { resolveLoopValues, withCurrentItem } from './context';
+import {
+  getChildNodes,
+  getForkEdgeNode,
+  getNextSequentialNode,
+  getTemplateNode,
+  getWinnerNode,
+} from './graph';
 
 // Returns false when any data key referenced by a condition is absent from context,
 // meaning evaluateCondition would silently fall to branch-default for the wrong reason.
-// Used to decide whether a branch contribution can be pre-computed at path init time.
+// Used to decide whether the stepper can already tell which arm a branch takes.
 export function isConditionDataAvailable(
   condition: Condition,
   context: Context,
@@ -33,68 +40,147 @@ export function isConditionDataAvailable(
   return false;
 }
 
-// Counts screens reachable from startNodeId by following sequential edges,
-// stopping when a path child is hit or there is no further sequential edge.
-// Used to count all extra screens a branch arm adds, not just the first one.
-export function countChainFromNode(
-  experiment: ExperimentFlow,
-  startNodeId: string,
-  pathChildren: FrameworkNode[],
-): number {
-  const node = getNode(experiment, startNodeId);
-  if (!node || pathChildren.some((c) => c.id === startNodeId)) return 0;
-  const next = getNextSequentialNode(experiment, startNodeId);
-  return (
-    (node.type === 'screen' ? 1 : 0) +
-    (next ? countChainFromNode(experiment, next.id, pathChildren) : 0)
-  );
-}
+// The path a chain runs in and the child it is in. A chain that reaches a
+// later child continues from that child; one that exits moves to the next.
+type PathScope = { children: FrameworkNode[]; index: number };
 
-// Pre-computes visible screen count and per-branch contributions at path entry.
-// - screen children count directly
-// - branch children: if all condition data is available, evaluate and count the
-//   chain from the winner; if data is missing, contribute 0 and correct at traversal
-// - checkpoint children: their sequential target contributes 1 if not a path child
-// - loops/forks: counted via their own steppers, skipped here
-export function computePathVisibility(
+// Screens a participant sees from entering `node` until its chain leaves the
+// enclosing container: the rest of the path for a `scope`, the rest of the
+// loop iteration for null. A branch whose condition data is not collected yet
+// counts as showing nothing, and a fork counts its longest arm; the stepper
+// recounts after every screen, so both settle once the run resolves them.
+function countFrom(
   experiment: ExperimentFlow,
   context: Context,
-  children: FrameworkNode[],
-): { total: number; branchContributions: Record<string, number> } {
-  return children.reduce(
-    (acc, child) => {
-      if (child.type === 'screen') {
-        return { ...acc, total: acc.total + 1 };
-      }
-      if (child.type === 'branch') {
-        const branchNode = child as BranchNode;
-        const allAvailable = branchNode.props.branches.every((b) =>
-          isConditionDataAvailable(b.config, context),
-        );
-        const { nNode } = allAvailable
-          ? getWinnerNode(experiment, branchNode, context)
-          : { nNode: null };
-        const contribution =
-          nNode && !children.some((c) => c.id === nNode.id)
-            ? countChainFromNode(experiment, nNode.id, children)
-            : 0;
-        return {
-          total: acc.total + contribution,
-          branchContributions: {
-            ...acc.branchContributions,
-            [branchNode.id]: contribution,
-          },
-        };
-      }
-      if (child.type === 'checkpoint') {
-        const nNode = getNextSequentialNode(experiment, child.id);
-        return nNode?.type === 'screen' &&
-          !children.some((c) => c.id === nNode.id)
-          ? { ...acc, total: acc.total + 1 }
-          : acc;
-      }
-      return acc;
-    },
-    { total: 0, branchContributions: {} as Record<string, number> },
-  );
+  node: FrameworkNode | null,
+  scope: PathScope | null,
+): number {
+  if (!node) {
+    if (!scope || scope.index + 1 >= scope.children.length) return 0;
+    const index = scope.index + 1;
+    return countFrom(experiment, context, scope.children[index], {
+      ...scope,
+      index,
+    });
+  }
+
+  const childIndex = scope?.children.findIndex((c) => c.id === node.id) ?? -1;
+  const inScope =
+    scope && childIndex > scope.index ? { ...scope, index: childIndex } : scope;
+  const after = () =>
+    countFrom(
+      experiment,
+      context,
+      getNextSequentialNode(experiment, node.id),
+      inScope,
+    );
+
+  switch (node.type) {
+    case 'end':
+      return 0;
+    case 'screen':
+      return 1 + after();
+    case 'start':
+    case 'checkpoint':
+    case 'compute':
+    case 'data':
+      return after();
+    case 'branch': {
+      const resolvable = node.props.branches.every((b) =>
+        isConditionDataAvailable(b.config, context),
+      );
+      const { nNode } = resolvable
+        ? getWinnerNode(experiment, node, context)
+        : { nNode: null };
+      return countFrom(experiment, context, nNode, inScope);
+    }
+    case 'fork':
+      return Math.max(
+        0,
+        ...node.props.forks.map((f) =>
+          countFrom(
+            experiment,
+            context,
+            getForkEdgeNode(experiment, node.id, f.id),
+            inScope,
+          ),
+        ),
+      );
+    case 'loop': {
+      const values = resolveLoopValues(node.props, context);
+      return countIterations(experiment, context, node, values, 0) + after();
+    }
+    case 'path': {
+      const children = getChildNodes(experiment, node.id) ?? [];
+      const inside =
+        children.length > 0
+          ? countFrom(experiment, context, children[0], { children, index: 0 })
+          : 0;
+      return inside + after();
+    }
+  }
+}
+
+function countIterations(
+  experiment: ExperimentFlow,
+  context: Context,
+  loop: LoopNode,
+  values: (string | Record<string, unknown>)[],
+  from: number,
+): number {
+  const template = getTemplateNode(experiment, loop.id);
+  let total = 0;
+  for (let i = from; i < values.length; i++) {
+    const itemContext = withCurrentItem(context, loop.id, values, i);
+    total += countFrom(experiment, itemContext, template, null);
+  }
+  return total;
+}
+
+// Screens still to come after the one `state` rests on, until its chain
+// leaves the enclosing container.
+function countAfter(
+  experiment: ExperimentFlow,
+  context: Context,
+  state: State,
+  scope: PathScope | null,
+): number {
+  if (state.type === 'initial' || state.type === 'end') return 0;
+  const next = getNextSequentialNode(experiment, state.node.id);
+  const afterNode = countFrom(experiment, context, next, scope);
+  switch (state.type) {
+    case 'in-node':
+      return afterNode;
+    case 'in-loop':
+      return (
+        countAfter(experiment, context, state.innerState, null) +
+        countIterations(
+          experiment,
+          context,
+          state.node,
+          state.values,
+          state.index + 1,
+        ) +
+        afterNode
+      );
+    case 'in-path':
+      return (
+        countAfter(experiment, context, state.innerState, {
+          children: state.children,
+          index: state.step,
+        }) + afterNode
+      );
+  }
+}
+
+// Screens a participant will still see in this path after the current one.
+export function countPathScreensAfter(
+  experiment: ExperimentFlow,
+  context: Context,
+  path: InPathState,
+): number {
+  return countAfter(experiment, context, path.innerState, {
+    children: path.children,
+    index: path.step,
+  });
 }

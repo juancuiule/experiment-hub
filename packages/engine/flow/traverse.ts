@@ -18,7 +18,12 @@ import {
   State,
 } from '../types';
 import { shuffle } from '../utils';
-import { mergeContext, withCurrentItem, withoutCurrentItem } from './context';
+import {
+  mergeContext,
+  resolveLoopValues,
+  withCurrentItem,
+  withoutCurrentItem,
+} from './context';
 import { evaluateFormula } from './formulas';
 import {
   getChildNodes,
@@ -30,7 +35,7 @@ import {
   getWinnerNode,
 } from './graph';
 import { computeScreenShuffles } from './shuffles';
-import { computePathVisibility, countChainFromNode } from './visibility';
+import { countPathScreensAfter } from './visibility';
 
 export type { FlowHandlers };
 
@@ -75,22 +80,6 @@ export function resolveIterKey(
   }
 
   return RESERVED_ITER_KEYS.has(key) ? fallback : key;
-}
-
-/**
- * Resolve a loop node's iteration values. Static loops use their literal
- * `values`; dynamic loops read `dataKey` from context. The dynamic source is
- * runtime-checked: a non-array value (e.g. a participant submitted a string or
- * object) resolves to an empty list so the loop is skipped rather than crashing
- * on `.length` / `.map`.
- */
-function resolveLoopValues(
-  props: LoopNode['props'],
-  context: Context,
-): (string | Record<string, unknown>)[] {
-  if (props.type === 'static') return props.values;
-  const resolved = getValue(props.dataKey, context);
-  return Array.isArray(resolved) ? resolved : [];
 }
 
 function nestData(
@@ -156,11 +145,6 @@ function initialState(
         ? shuffle(children)
         : children;
 
-      const {
-        total: visibleTotal,
-        branchContributions: visibleBranchContributions,
-      } = computePathVisibility(experiment, context, childrenInOrder);
-
       return {
         type: 'in-path' as const,
         node,
@@ -168,8 +152,7 @@ function initialState(
         step: 0,
         innerState: initialState(experiment, context, childrenInOrder[0]),
         visibleStep: 0,
-        visibleTotal,
-        visibleBranchContributions,
+        visibleTotal: 0,
       };
     }
     case 'end': {
@@ -479,7 +462,9 @@ async function traverseInPath(
     },
     data,
   );
-  return settlePath(step, inner);
+  // Each traversal submits one screen shown inside this path.
+  const shown = { ...state, visibleStep: state.visibleStep + 1 };
+  return settlePath({ ...step, state: shown }, inner);
 }
 
 // Settles a path after its active child moved to `inner`: rests on the
@@ -520,38 +505,20 @@ async function settlePath(
     'node' in resting
       ? state.children.findIndex((c) => c.id === resting.node.id)
       : -1;
-  const activeChild = Math.max(index, restingChild);
-
-  if (index === state.step) {
-    return {
-      ...step,
-      state: { ...state, step: activeChild, innerState: resting },
-      context: current.context,
-    };
-  }
-
-  // When the path child just entered is a branch, apply a delta between the
-  // pre-computed contribution (which may be 0 for unresolvable conditions) and
-  // the actual chain length determined now that the branch has been evaluated.
-  const enteredChild = state.children[index];
-  let visibleTotalDelta = 0;
-  if (enteredChild.type === 'branch') {
-    const precomputed = state.visibleBranchContributions[enteredChild.id] ?? 0;
-    const actual =
-      current.state.type === 'in-node'
-        ? countChainFromNode(experiment, current.state.node.id, state.children)
-        : 0;
-    visibleTotalDelta = actual - precomputed;
-  }
+  const settled = {
+    ...state,
+    step: Math.max(index, restingChild),
+    innerState: resting,
+  };
 
   return {
     ...step,
     state: {
-      ...state,
-      step: activeChild,
-      innerState: resting,
-      visibleStep: state.visibleStep + 1,
-      visibleTotal: state.visibleTotal + visibleTotalDelta,
+      ...settled,
+      visibleTotal:
+        settled.visibleStep +
+        1 +
+        countPathScreensAfter(experiment, current.context, settled),
     },
     context: current.context,
   };
