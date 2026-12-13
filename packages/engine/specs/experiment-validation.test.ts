@@ -3683,3 +3683,268 @@ describe('count formula @current', () => {
     expect(validateExperiment(flow)).toEqual([]);
   });
 });
+
+const richText = (content: string) => ({
+  componentFamily: 'content' as const,
+  template: 'rich-text' as const,
+  props: { content },
+});
+
+const radio = (dataKey: string, options: any, extra: object = {}) => ({
+  componentFamily: 'response' as const,
+  template: 'radio' as const,
+  props: { dataKey, label: dataKey, options, ...extra },
+});
+
+// start → s-q (slug q, fields a, b) → L (static loop over a/b, template
+// screen "trial" with field "answer") → c → end
+function loopThenCompute(
+  computations: any[],
+  trialComponents: any[] = [numberField('answer')],
+): ExperimentFlow {
+  return {
+    nodes: [
+      start,
+      makeScreen('s-q', 'q'),
+      {
+        id: 'L',
+        type: 'loop',
+        props: { type: 'static', values: ['x', 'y'] },
+      },
+      makeScreen('s-t', 'trial'),
+      makeCompute('c', computations),
+      end,
+    ],
+    edges: [
+      seq('start', 's-q'),
+      seq('s-q', 'L'),
+      { type: 'loop-template', from: 'L', to: 's-t' },
+      seq('L', 'c'),
+      seq('c', 'end'),
+    ],
+    screens: [
+      { slug: 'q', components: [numberField('a'), numberField('b')] },
+      { slug: 'trial', components: trialComponents },
+    ],
+  };
+}
+
+describe('references in conditions outside branch nodes', () => {
+  const conditional = (dataKey: `$${string}`) => ({
+    componentFamily: 'control' as const,
+    template: 'conditional' as const,
+    props: {
+      if: {
+        type: 'simple' as const,
+        operator: 'eq' as const,
+        dataKey,
+        value: 'y',
+      },
+      then: richText('shown'),
+    },
+  });
+
+  it('accepts a conditional component reading a field of its own screen', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [numberField('a'), conditional('$a')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports a conditional component reading data that is never written', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [conditional('$$nowhere.a')] }],
+    );
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+
+  it('reports a loop-aggregate where reading data that is never written', () => {
+    const flow = loopThenCompute([
+      {
+        outputKey: 'n',
+        formula: {
+          type: 'loop-aggregate',
+          loopId: 'L',
+          op: 'count',
+          where: {
+            type: 'simple',
+            operator: 'eq',
+            dataKey: '@L.trial.answer',
+            value: '$$nowhere.a',
+          },
+        },
+      },
+    ]);
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+});
+
+describe('references in every interpolated text prop', () => {
+  const accordion = (title: string, body: string) => ({
+    componentFamily: 'content' as const,
+    template: 'accordion' as const,
+    props: { title, body },
+  });
+
+  const onScreen = (component: any) =>
+    linear(
+      [makeScreen('s-q', 'q'), makeScreen('s-r', 'r')],
+      [
+        { slug: 'q', components: [numberField('a')] },
+        { slug: 'r', components: [component] },
+      ],
+    );
+
+  it('accepts available references in accordion title and body', () => {
+    const flow = onScreen(accordion('{{$$q.a}}', 'Body {{$$q.a}}'));
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it.each([
+    ['accordion title', accordion('{{$$nowhere.a}}', 'body')],
+    ['accordion body', accordion('title', '{{$$nowhere.a}}')],
+    [
+      'labelTooltip',
+      {
+        ...numberField('b'),
+        props: { ...numberField('b').props, labelTooltip: '{{$$nowhere.a}}' },
+      },
+    ],
+    ['option label', radio('b', [{ label: '{{$$nowhere.a}}', value: '1' }])],
+    [
+      'option tooltip',
+      radio('b', [{ label: 'One', value: '1', tooltip: '{{$$nowhere.a}}' }]),
+    ],
+    ['options reference', radio('b', '$$nowhere.list')],
+    [
+      'options source',
+      radio('b', { source: '$$nowhere.list', labelKey: 'drugs' }),
+    ],
+  ])('reports an unavailable reference in the %s', (_where, component) => {
+    expect(codes(onScreen(component))).toContain('unavailable-reference');
+  });
+
+  it('reports a bare $$ token in an accordion body', () => {
+    const flow = onScreen(accordion('title', 'You said $$q.a'));
+    expect(codes(flow)).toContain('unwrapped-token');
+  });
+
+  it('reports an options labelKey with no dictionary entries under it', () => {
+    const flow = onScreen(radio('b', { source: '$$q.a', labelKey: 'drugs' }));
+    expect(codes(flow)).toContain('unknown-dictionary-key');
+
+    const defined = onScreen(
+      radio('b', { source: '$$q.a', labelKey: 'drugs' }),
+    );
+    defined.dictionary = { es: { drugs: { lsd: 'LSD' } } };
+    expect(codes(defined)).not.toContain('unknown-dictionary-key');
+  });
+});
+
+describe('compute outputs inside their own node', () => {
+  it('reports a $$ reference to an earlier output of the same node', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          { outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } },
+          {
+            outputKey: 'again',
+            formula: { type: 'sum', inputs: ['$$c.total'] },
+          },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a')] }],
+    );
+    expect(codes(flow)).toContain('unavailable-reference');
+  });
+
+  it('accepts the same output through $', () => {
+    const flow = linear(
+      [
+        makeScreen('s-q', 'q'),
+        makeCompute('c', [
+          { outputKey: 'total', formula: { type: 'sum', inputs: ['$$q.a'] } },
+          { outputKey: 'again', formula: { type: 'sum', inputs: ['$total'] } },
+        ]),
+      ],
+      [{ slug: 'q', components: [numberField('a')] }],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
+
+describe('unwrapped tokens next to wrapped ones', () => {
+  it('reports a bare $$ token even when the text also has a wrapped one', () => {
+    const flow = linear(
+      [makeScreen('s-q', 'q'), makeScreen('s-r', 'r')],
+      [
+        { slug: 'q', components: [numberField('a'), numberField('b')] },
+        { slug: 'r', components: [richText('Hi {{$$q.a}}, $$q.b')] },
+      ],
+    );
+    expect(codes(flow)).toContain('unwrapped-token');
+  });
+});
+
+describe('iteration references name a real member', () => {
+  const forEach = (inner: any) => ({
+    componentFamily: 'control' as const,
+    template: 'for-each' as const,
+    props: {
+      type: 'static' as const,
+      values: ['x', 'y'],
+      id: 'fe',
+      component: inner,
+    },
+  });
+
+  it('accepts @loop.value, @loop.value.prop and @loop.index', () => {
+    const flow = loopThenCompute(
+      [],
+      [richText('{{@L.value}} {{@L.value.name}} {{@L.index}}')],
+    );
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+
+  it('reports @loop.<anything else>', () => {
+    const flow = loopThenCompute([], [richText('{{@L.answer}}')]);
+    expect(codes(flow)).toContain('invalid-iteration-reference');
+  });
+
+  it('accepts #fe.value and #fe.index, and reports #fe.<anything else>', () => {
+    const ok = linear(
+      [makeScreen('s-q', 'q')],
+      [
+        {
+          slug: 'q',
+          components: [forEach(richText('{{#fe.value}} {{#fe.index}}'))],
+        },
+      ],
+    );
+    expect(validateExperiment(ok)).toEqual([]);
+
+    const bad = linear(
+      [makeScreen('s-q', 'q')],
+      [{ slug: 'q', components: [forEach(richText('{{#fe.label}}'))] }],
+    );
+    expect(codes(bad)).toContain('invalid-iteration-reference');
+  });
+
+  it('accepts loop-aggregate fields collected in the loop template, and reports others', () => {
+    const aggregate = (field: string) => [
+      {
+        outputKey: 'total',
+        formula: { type: 'loop-aggregate', loopId: 'L', op: 'sum', field },
+      },
+    ];
+    expect(
+      validateExperiment(loopThenCompute(aggregate('@L.trial.answer'))),
+    ).toEqual([]);
+    expect(codes(loopThenCompute(aggregate('@L.trial.nope')))).toContain(
+      'invalid-iteration-reference',
+    );
+  });
+});
