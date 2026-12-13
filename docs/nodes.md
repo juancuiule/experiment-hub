@@ -79,7 +79,7 @@ The `dynamic` loop node has a `dataKey` prop (must be `$$`-prefixed, e.g. `$$scr
 
 Both types of loop have a `stepper?` prop that allows to configure an optional stepper to be shown at the top of the screen to indicate the progress of the participant in that loop. This stepper is exactly the same as the one used in the `path` node, with the same `StepperConfig` type.
 
-Both types also accept an optional `randomized?` (boolean) prop. When `true`, the values are shuffled once at the moment the loop is first entered, producing a presentation order that is stable across all iterations of that run (it is not re-shuffled per iteration). For `dynamic` loops the values are resolved from context first, then shuffled. The resulting order is written to `context.loops[loopId].order`. When `randomized` is omitted or `false`, the loop iterates in its defined/resolved order. This mirrors the `randomized` flag on the `path` node.
+Both types also accept an optional `randomized?` (boolean) prop. When `true`, the values are shuffled once at the moment the loop is first entered, producing a presentation order that is stable across all iterations of that run (it is not re-shuffled per iteration). For `dynamic` loops the values are resolved from context first, then shuffled. The resulting order is written to `context.loops[loopId].order`. A loop nested in another loop runs once per outer iteration, and each run's order is also kept under `context.loops[outerId].iterations[iterKey].loops[loopId]` (see the Context section in [experiment.md](./experiment.md)). When `randomized` is omitted or `false`, the loop iterates in its defined/resolved order. This mirrors the `randomized` flag on the `path` node.
 
 ### `itemKey` — iteration key for object values
 

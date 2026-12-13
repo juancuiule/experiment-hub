@@ -252,7 +252,7 @@ Control components add conditional rendering and iteration logic within a single
 
 Renders a component only when a condition is met. Uses the full `Condition` type (the same composable structure used by `branch` nodes).
 
-- `if: Condition` — the condition to evaluate. Accepts a `SimpleCondition` or any compound type (`and`, `or`, `not`). See ConditionConfig Operators below.
+- `if: Condition` — the condition to evaluate. Accepts a `SimpleCondition` or any compound type (`and`, `or`, `not`). See ConditionConfig Operators below. A `value` that starts with `$$`, `@`, `$`, or `#` is resolved before comparing, as in branch conditions. `$` reads the answers given on the same screen. Per-screen validation resolves it the same way, so a field the condition hides is never required.
 - `component: ScreenComponent` — the component to render when the condition is `true`
 - `else?: ScreenComponent` — optional component to render when the condition is `false`
 

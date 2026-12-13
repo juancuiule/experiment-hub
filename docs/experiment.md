@@ -33,7 +33,52 @@ The `Context` is a partial object that contains information under different keys
 - `branches`: contains the branch ID that was taken at each branch node. `{ [branchNodeId: string]: string }`
 - `forks`: contains the fork ID that was taken at each fork node. `{ [forkNodeId: string]: string }`
 - `paths`: contains the ordered list of child node IDs for each path node (after optional randomization). `{ [pathNodeId: string]: { order: string[] } }`
-- `loops`: contains the ordered list of iteration values for each loop node. `{ [loopNodeId: string]: { order: string[] } }`
+- `loops`: contains the iteration keys (`order`) and resolved items (`values`) of each loop node in presentation order, and the records made inside each iteration (`iterations`, see below). `{ [loopNodeId: string]: { order: string[]; values: (string | object)[]; iterations?: { [iterKey: string]: NodeRecords } } }`
 - `timings`: records entry and submission timestamps for each screen. `{ [timingKey: string]: { enteredAt?: string; submittedAt?: string } }`
+
+`checkpoints`, `branches`, `forks`, `paths` and `loops` are the run's node records (`NodeRecords` in `types.ts`). Each map is keyed by node id (checkpoints by name), so it holds the latest record of each node. A node inside a loop records once per iteration, so each iteration also keeps its own records under `loops[loopId].iterations[iterKey]`, keyed like `order`. A loop inside a loop nests again. A path adds no level: a record made inside a path inside an iteration lands under that iteration. `iterations` appears only once an iteration records something, so a flow without loops has none.
+
+For example, a fork `F` inside loop `inner[i1, i2]`, inside loop `outer[o1, o2]`, that assigned `x`, `y`, `y`, `x`:
+
+```json
+{
+  "forks": { "F": "x" },
+  "loops": {
+    "outer": {
+      "order": ["o1", "o2"],
+      "values": ["o1", "o2"],
+      "iterations": {
+        "o1": {
+          "loops": {
+            "inner": {
+              "order": ["i1", "i2"],
+              "values": ["i1", "i2"],
+              "iterations": {
+                "i1": { "forks": { "F": "x" } },
+                "i2": { "forks": { "F": "y" } }
+              }
+            }
+          }
+        },
+        "o2": {
+          "loops": {
+            "inner": {
+              "order": ["i1", "i2"],
+              "values": ["i1", "i2"],
+              "iterations": {
+                "i1": { "forks": { "F": "y" } },
+                "i2": { "forks": { "F": "x" } }
+              }
+            }
+          }
+        }
+      }
+    },
+    "inner": { "order": ["i1", "i2"], "values": ["i1", "i2"] }
+  }
+}
+```
+
+The top-level `forks.F` and `loops.inner` hold the latest records, from `o2`'s last iteration. Read each iteration's assignment from `iterations`.
 
 The `dataPath` is a `string[]` that represents the nesting path under which the data collected for the current screen will be stored in `context.data`. When traversing a top-level screen the path is empty (`[]`) and data is stored as `context.data[screenSlug][dataKey]`. When inside a path or loop node, that node's `id` is prepended — e.g. inside path `"path-profile"` data becomes `context.data["path-profile"][screenSlug][dataKey]`, referenced in conditions as `$$path-profile.screenSlug.dataKey`.

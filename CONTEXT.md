@@ -64,7 +64,7 @@ A fixed sequence of nodes traversed in order. `randomized` shuffles the containe
 _Avoid_: section, block.
 
 **loop**:
-Repeats its template nodes once per item — `static` (inline `values`) or `dynamic` (items resolved at runtime from a `$$` array). Per-iteration data nests under `context.data.<loopId>.<iterKey>`; `itemKey` chooses the key for object items.
+Repeats its template nodes once per item — `static` (inline `values`) or `dynamic` (items resolved at runtime from a `$$` array). Per-iteration data nests under `context.data.<loopId>.<iterKey>`; `itemKey` chooses the key for object items. Records of nodes inside an iteration nest under `context.loops.<loopId>.iterations.<iterKey>` (see **Iteration records**).
 _Avoid_: repeat, iterator.
 
 **compute**:
@@ -94,12 +94,16 @@ Where a run sits: `initial`, `in-node`, `in-path`, `in-loop`, or `end`. Path and
 _Avoid_: phase, status.
 
 **Context**:
-The accumulated record of a run: collected `data`, `branches`/`forks` taken, `paths`/`loops` orders, `checkpoints` timestamps, `timings`, active `locale`/`messages`. Everything a `$$` reference can read.
+The accumulated record of a run: collected `data`, `branches`/`forks` taken, `paths`/`loops` orders, `checkpoints` timestamps, `timings`, active `locale`/`messages`. Everything a `$$` reference can read. The node records (`branches`, `forks`, `paths`, `loops`, `checkpoints`) are keyed by node id and hold each node's latest record; see **Iteration records** for nodes inside loops.
 _Avoid_: state (that's the traversal position), store (the Zustand store holds both).
 
 **dataPath**:
 The nesting path under which the current screen's data lands in `context.data` — empty at top level, prepended with enclosing path/loop ids inside them.
 _Avoid_: namespace.
+
+**Iteration records**:
+The node records a loop iteration made (fork assignment, branch decision, path order, inner loop order, checkpoint time), kept under `context.loops.<loopId>.iterations.<iterKey>` and nested again for a loop inside a loop. The top-level maps only hold each node's latest record, so per-iteration assignments are read here. Paths add no level.
+_Avoid_: history, log.
 
 **Start group**:
 The `props.name` of the start node selected for this run, recorded as `context.start.group`. The query-param key is arbitrary; the group name is what gets stored.
