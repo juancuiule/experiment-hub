@@ -141,7 +141,7 @@ describe('loop template that finishes without showing a screen', () => {
         {
           id: 'inner',
           type: 'loop',
-          props: { type: 'dynamic', dataKey: '@outer.value.items' as any },
+          props: { type: 'dynamic', dataKey: '@outer.value.items' },
         },
         makeScreen('screen-item', 'item'),
         makeScreen('screen-after', 'after'),

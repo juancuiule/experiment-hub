@@ -12,43 +12,47 @@ import { ExperimentFlow } from '../types';
 import { isFrom } from './edge-helpers';
 import { ValidationError } from './types';
 
-function isNested(node: FrameworkNode, edges: FrameworkEdge[]): boolean {
-  // A node is considered to be inside a path or loop (nested)
-  // if there is a path-contains or loop-template from any ancestor
-  // path or loop to it, even if the node is not a direct child of the
-  // template (i.e. nested multiple levels deep inside the template)
-
-  // These are edges that define nested-like relations without being
-  // paths or loops themselves; we need to follow these edges transitively
-  // to find all nested nodes.
-  const routingEdges = edges.filter(
+// The nodes a chain reaches from `seeds` within one container: sequential,
+// branch and fork edges keep a chain in the container it was entered in
+// (traverse.ts enters the next node with the same dataPath). path-contains and
+// loop-template open a new container and are not followed.
+function chainFrom(seeds: string[], edges: FrameworkEdge[]): Set<string> {
+  const chainEdges = edges.filter(
     (e) =>
-      e.type === 'branch-condition' ||
-      e.type === 'branch-default' ||
-      e.type === 'fork-edge',
+      isSequentialEdge(e) ||
+      isBranchConditionEdge(e) ||
+      isBranchDefaultEdge(e) ||
+      isForkEdge(e),
   );
-
-  // Start from direct children of paths and loops (targets of path-contains
-  // and loop-template edges)
-  const seed = new Set(
-    edges.filter((e) => isPathEdge(e) || isLoopEdge(e)).map(({ to }) => to),
-  );
-
-  // Expand by one step: add targets of routing edges whose source is already
-  // nested. Recurse until fixpoint (set stops growing).
-  // Sequential edges are skipped (they can exit the container).
-  // path-contains / loop-template are skipped (they open a new container).
-  function expand(current: Set<string>): Set<string> {
-    const next = new Set([
-      ...current,
-      ...routingEdges
-        .filter((e) => current.has(e.from.split('.')[0]))
-        .map((e) => e.to),
-    ]);
-    return next.size === current.size ? current : expand(next);
+  const reached = new Set(seeds);
+  const queue = [...seeds];
+  while (queue.length > 0) {
+    const id = queue.shift()!;
+    chainEdges
+      .filter((e) => e.from.split('.')[0] === id && !reached.has(e.to))
+      .forEach((e) => {
+        reached.add(e.to);
+        queue.push(e.to);
+      });
   }
+  return reached;
+}
 
-  return expand(seed).has(node.id);
+// A chain that runs out of nodes inside a path or loop ends that child or
+// iteration and the container moves on; at top level it ends the run. A node
+// may end a chain only when every chain that reaches it is inside a container.
+// Nodes no chain reaches are reported as unreachable and still need an edge.
+function nodesThatMayEndAChain(flow: ExperimentFlow): Set<string> {
+  const { nodes, edges } = flow;
+  const topLevel = chainFrom(
+    nodes.filter((n) => n.type === 'start').map((n) => n.id),
+    edges,
+  );
+  const inContainer = chainFrom(
+    edges.filter((e) => isPathEdge(e) || isLoopEdge(e)).map(({ to }) => to),
+    edges,
+  );
+  return new Set([...inContainer].filter((id) => !topLevel.has(id)));
 }
 
 const WITHOUT_SEQUENTIAL: FrameworkNode['type'][] = ['branch', 'fork', 'end'];
@@ -77,6 +81,7 @@ export function checkEdgeWiring(flow: ExperimentFlow): ValidationError[] {
   const { nodes, edges } = flow;
 
   const nodesMap = new Map(nodes.map((n) => [n.id, n]));
+  const mayEndAChain = nodesThatMayEndAChain(flow);
 
   // 1. Check sequential edges from each node:
   nodes.forEach((node) => {
@@ -86,7 +91,8 @@ export function checkEdgeWiring(flow: ExperimentFlow): ValidationError[] {
 
     const requiresSequential =
       node.type === 'start' ||
-      (WITH_OPTIONAL_SEQUENTIAL.includes(node.type) && !isNested(node, edges));
+      (WITH_OPTIONAL_SEQUENTIAL.includes(node.type) &&
+        !mayEndAChain.has(node.id));
 
     if (requiresSequential && outgoingSequential.length === 0) {
       errors.push({

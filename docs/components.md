@@ -158,7 +158,7 @@ Collects a single selection from a dropdown list.
 
 - `label: string`
 - `options: OptionsSource` — the option list. Accepts:
-  - `Option[]` — explicit array of `{ label: string; value: string; anchor?: "first" | "last"; tooltip?: string }` objects. When `tooltip` is set on an individual option, an info icon is shown next to the option label; hovering it reveals the tooltip text.
+  - `Option[]` — explicit array of `{ label: string; value: string; anchor?: "first" | "last"; tooltip?: string }` objects. When `tooltip` is set on an individual option, an info icon is shown next to the option label; hovering it reveals the tooltip text, with `{{ }}` and `[[ ]]` tokens resolved like the label (radio and checkboxes render option tooltips).
   - `` `$$screen.dataKey` `` — reference to experiment-wide collected data (must be an array of options)
   - `` `@field` `` — field from the current loop iteration value
   - `` `$field` `` — current screen's live form value

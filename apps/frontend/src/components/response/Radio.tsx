@@ -75,7 +75,7 @@ export function Radio({ component, form, context, sharedOptions }: Props) {
                   >
                     {opt.label}
                   </Label>
-                  {opt.tooltip && <OptionTooltip text={opt.tooltip} />}
+                  {opt.tooltip && <OptionTooltip text={opt.tooltip} context={context} />}
                 </label>
               ) : (
                 <div key={opt.value} className="flex items-center gap-2">
@@ -94,7 +94,7 @@ export function Radio({ component, form, context, sharedOptions }: Props) {
                     >
                       {opt.label}
                     </Label>
-                    {opt.tooltip && <OptionTooltip text={opt.tooltip} />}
+                    {opt.tooltip && <OptionTooltip text={opt.tooltip} context={context} />}
                   </div>
                 </div>
               ),

@@ -90,11 +90,11 @@ function referencesInFormula(
     case 'mean':
     case 'min':
     case 'max':
-      return [{ refs: formula.inputs }];
+      return [{ refs: formula.inputs.flatMap(sourceRefs) }];
     case 'count': {
       const { inputs, where } = formula;
       return [
-        { refs: inputs },
+        { refs: inputs.flatMap(sourceRefs) },
         {
           refs: where ? referencesInCondition(where) : [],
           loops: [['current', 'any']],
@@ -104,7 +104,7 @@ function referencesInFormula(
     case 'conditional':
       return [{ refs: referencesInCondition(formula.condition) }];
     case 'lookup':
-      return [{ refs: [formula.input] }];
+      return [{ refs: sourceRefs(formula.input) }];
     case 'loop-aggregate': {
       // @ refs to another loop are reported by the loopId mismatch check.
       const refs = [
@@ -128,10 +128,13 @@ function referencesInFormula(
       return [];
     case 'sample':
     case 'split': {
-      const n =
-        typeof formula.n === 'string' && parseRef(formula.n) ? [formula.n] : [];
+      const n = typeof formula.n === 'string' ? sourceRefs(formula.n) : [];
       return [
-        { refs: Array.isArray(formula.input) ? [...n] : [formula.input, ...n] },
+        {
+          refs: Array.isArray(formula.input)
+            ? n
+            : [...sourceRefs(formula.input), ...n],
+        },
       ];
     }
     default:
@@ -156,6 +159,14 @@ function extractRefs(text: string): string[] {
   return ref ? [`${ref.prefix}${ref.path}`] : [];
 }
 
+// A loop dataKey or formula input is read with getValue(), which interpolates
+// nested {{ }} tokens before it resolves the reference, so only the inner
+// references of `$$outer.{{@outer.value.id}}.pick` can be checked statically.
+// A string that is no reference at all is returned whole, to be reported.
+function sourceRefs(source: string): string[] {
+  return parseRefWithNested(source) ? extractRefs(source) : [source];
+}
+
 // The members an @ or # id exposes. A loop or for-each iteration exposes its
 // item (`value`, at any depth) and `index`. A loop-aggregate additionally sees
 // the responses its loop's template collected. count's @current is the input
@@ -175,6 +186,8 @@ type Available = {
   // data node id), including ones whose keys are only known at runtime
   namespaces: Set<string>;
   loops: Map<string, Members>; // => referenced by @
+  // The items of every static loop, to check @loopId.value.<prop> paths
+  staticLoopItems: Map<string, unknown[]>;
   // Loops whose iterations are guaranteed to have run (for loop-aggregate)
   completedLoops: Map<string, LoopTemplate>;
 
@@ -232,16 +245,46 @@ function referenceError(
             }
           : unavailable;
       }
-      if (members === 'any' || hasKeyOrAncestor(rest.join('.'), members)) {
+      if (members === 'any') return null;
+      if (!hasKeyOrAncestor(rest.join('.'), members)) {
+        return {
+          code: 'invalid-iteration-reference',
+          category: 'reference',
+          message: `${context} uses "${reference}" but "${ref.prefix}${id}" only exposes ${[...members].map((m) => `"${m}"`).join(', ')}`,
+        };
+      }
+      // A static loop's items are known, so a property path into its value
+      // must be one that some item has.
+      const [member, ...prop] = rest;
+      const items =
+        ref.prefix === PREFIX.LOOP
+          ? available.staticLoopItems.get(id)
+          : undefined;
+      if (
+        !items ||
+        member !== 'value' ||
+        prop.length === 0 ||
+        items.some((item) => hasPath(item, prop))
+      ) {
         return null;
       }
       return {
         code: 'invalid-iteration-reference',
         category: 'reference',
-        message: `${context} uses "${reference}" but "${ref.prefix}${id}" only exposes ${[...members].map((m) => `"${m}"`).join(', ')}`,
+        message: `${context} uses "${reference}" but no item of loop "${id}" has "${prop.join('.')}"`,
       };
     }
   }
+}
+
+function hasPath(value: unknown, [key, ...rest]: string[]): boolean {
+  if (key === undefined) return true;
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    Object.prototype.hasOwnProperty.call(value, key) &&
+    hasPath((value as Record<string, unknown>)[key], rest)
+  );
 }
 
 function referenceErrors(
@@ -474,7 +517,7 @@ function referencesInNode(node: FrameworkNode): string[] {
     }
     case 'loop': {
       if (node.props.type === 'dynamic') {
-        return [node.props.dataKey];
+        return sourceRefs(node.props.dataKey);
       }
       return [];
     }
@@ -593,6 +636,7 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
       dataKeys: _available.dataKeys,
       namespaces: _available.namespaces,
       loops: _available.loops,
+      staticLoopItems: _available.staticLoopItems,
       completedLoops: _available.completedLoops,
       // screenKeys and forEach reference values produced inside a screen (or
       // compute node) or a for-each component, so they reset on each node. $ and
@@ -906,6 +950,13 @@ export function checkReferences(experiment: ExperimentFlow): ValidationError[] {
     dataKeys: new Set(),
     namespaces: new Set(),
     loops: new Map(),
+    staticLoopItems: new Map(
+      nodes.flatMap((n) =>
+        n.type === 'loop' && n.props.type === 'static'
+          ? [[n.id, n.props.values] as const]
+          : [],
+      ),
+    ),
     completedLoops: new Map(),
     screenKeys: new Set(),
     forEach: new Map(),

@@ -10,10 +10,18 @@ import { ValidationError } from './types';
 // one arm is ever submitted. Button payloads are left out: a payload writes
 // only when its button is clicked, and overriding a field that way is a
 // deliberate pattern (a "skip" button that clears the answer).
-type Field = { key: string; arms: Map<number, 'then' | 'else'> };
+// A dynamic for-each renders its component once per item of a list only known
+// at runtime, so each field inside it must name the iteration in its dataKey.
+// `unkeyed` lists the enclosing dynamic for-each ids the dataKey never names.
+type Field = {
+  key: string;
+  arms: Map<number, 'then' | 'else'>;
+  unkeyed: string[];
+};
 type WalkState = {
   arms: Map<number, 'then' | 'else'>;
   foreachData: Record<string, { index: number; value: unknown }>;
+  dynamicForEach: string[];
 };
 
 const exclusive = (a: Field, b: Field) =>
@@ -28,6 +36,9 @@ function screenFields(screen: FrameworkScreen): Field[] {
           screenData: { foreachData: state.foreachData },
         }),
         arms: state.arms,
+        unkeyed: state.dynamicForEach.filter(
+          (id) => !c.props.dataKey.includes(`{{#${id}.`),
+        ),
       },
     ]),
     on({ template: 'group' }, (c, state, recur) =>
@@ -45,7 +56,12 @@ function screenFields(screen: FrameworkScreen): Field[] {
       ];
     }),
     on({ template: 'for-each' }, (c, state, recur) => {
-      if (c.props.type !== 'static') return recur([c.props.component], state);
+      if (c.props.type !== 'static') {
+        return recur([c.props.component], {
+          ...state,
+          dynamicForEach: [...state.dynamicForEach, c.props.id],
+        });
+      }
       return c.props.values.flatMap((value, index) =>
         recur([c.props.component], {
           ...state,
@@ -56,7 +72,7 @@ function screenFields(screen: FrameworkScreen): Field[] {
   ];
   return flatMap(
     screen.components,
-    { arms: new Map(), foreachData: {} },
+    { arms: new Map(), foreachData: {}, dynamicForEach: [] },
     handlers,
   );
 }
@@ -73,10 +89,19 @@ export function checkScreenDataKeys(flow: ExperimentFlow): ValidationError[] {
         )
         .map((f) => f.key),
     );
-    return [...duplicated].map((key) => ({
-      code: 'duplicate-data-key',
-      category: 'component' as const,
-      message: `Screen "${screen.slug}" has more than one field with dataKey "${key}" that can render together; the last one overwrites the others`,
-    }));
+    return [
+      ...[...duplicated].map((key) => ({
+        code: 'duplicate-data-key',
+        category: 'component' as const,
+        message: `Screen "${screen.slug}" has more than one field with dataKey "${key}" that can render together; the last one overwrites the others`,
+      })),
+      ...fields.flatMap((f) =>
+        f.unkeyed.map((id) => ({
+          code: 'foreach-data-key-overwrite',
+          category: 'component' as const,
+          message: `Screen "${screen.slug}" field "${f.key}" is inside dynamic for-each "${id}" but its dataKey does not reference "{{#${id}.…}}"; every item writes the same key and the last one overwrites the others`,
+        })),
+      ),
+    ];
   });
 }

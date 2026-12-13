@@ -62,6 +62,8 @@ The node ID extracted from `edge.from` (stripping `.branchId` / `.forkId` suffix
 
 Each node type requires specific outgoing edge types to function. The flow engine throws or silently terminates when these are missing.
 
+A `screen`, `checkpoint`, `compute`, `data`, `path` or `loop` node with no outgoing `sequential` edge ends the chain it was entered in. Inside a path child or a loop template that is legitimate: the child or iteration is finished and the container moves on. At the top level it ends the run. So the validator requires a `sequential` edge out of these nodes only where a top-level chain reaches them. Chains follow `sequential`, `branch-condition`, `branch-default` and `fork-edge` edges and stay in the container they started in, so the last node of a chain such as `first → branch → armA | armB → last` inside a loop template needs no edge out. A node that a top-level chain also reaches still needs one, and so does a node no chain reaches (it is reported as unreachable too).
+
 ### 3.1 `start` — must have exactly one `sequential` edge out
 
 `flow.ts:traverseInNode` throws `"Start node must have a next node"` when there is no sequential edge.
@@ -135,9 +137,9 @@ A `path-contains` edge whose source is not a path node would orphan a screen (it
 
 - **Code:** `invalid-edge`
 
-### 3.11 `data` — must have a `sequential` edge out unless nested
+### 3.11 `data` — must have a `sequential` edge out where a top-level chain reaches it
 
-A `data` node with no next node ends the run (`traverseInNode` returns `{ type: "end" }`), the same as a screen or compute node. Outside a path or loop template it needs a sequential edge.
+A `data` node with no next node ends the run when a top-level chain reaches it, the same as a screen or compute node. Inside a path child or a loop template it may end the chain (see above).
 
 - **Code:** `missing-edge`
 
@@ -178,6 +180,13 @@ A screen submits each response field under its `dataKey`. Two fields with the sa
 - **Code:** `duplicate-data-key`
 - **Note:** Fields on the `then` and `else` arms of one `conditional` never render together and may share a key. Button payloads are not counted: a payload writes only when its button is clicked, and overriding a field that way is a deliberate pattern (a "skip" button that clears the answer).
 
+### 4.4a Response fields inside a dynamic `for-each` must name the iteration
+
+A `dynamic` for-each renders its component once per item of a list that is only known at runtime, so the validator cannot expand it. A response field anywhere inside it (in a `group`, a `conditional` or a nested static for-each) whose `dataKey` does not contain `{{#id.…}}` for that for-each writes the same key on every item, and the last item silently overwrites the others. Use `{{#id.index}}` or `{{#id.value}}` in the `dataKey`.
+
+- **Code:** `foreach-data-key-overwrite`
+- **Note:** Button payloads are not counted, for the reason given in 4.4.
+
 ### 4.5 Response component props
 
 Each response template has its own prop rules, kept as a registry keyed by template in `check-component-props.ts`.
@@ -207,6 +216,12 @@ If a `$$path.to.value` token appears in any interpolated text prop (`label`, `co
 
 - **Code:** `unavailable-reference`
 
+### 5.1a A dynamic loop `dataKey` and a formula input must be available
+
+A dynamic loop's `dataKey` and a formula's `inputs` / `input` (and a `sample` formula's `n` when it is a reference) are read with `getValue()` where the node runs, so the same availability rules apply. Both accept `$$` data and `@` loop items (`@outer.value.items`); a formula input also accepts `$` for an earlier output of its compute node. `getValue()` interpolates nested `{{ }}` tokens before it resolves the reference, so `$$outer.{{@outer.value.id}}.pick.items` reads what an earlier node wrote in the same `outer` iteration. Only its inner references (`@outer.value.id`) are checked, the same way as condition `dataKey`s and component text. A string that is no reference at all is reported.
+
+- **Code:** `unavailable-reference`, or `invalid-reference` for an `@` id that is not an enclosing loop
+
 ### 5.2 `@` token in a component label or content must be inside a loop template
 
 An `@value` or `@index` token is only valid when the screen is a direct or indirect child of a loop node. Using it outside a loop means `context.currentItem` is `undefined` at runtime.
@@ -227,7 +242,7 @@ A `for-each` component with `randomized: true` is shuffled once at screen entry,
 
 ### 5.5 `@` and `#` references must name a member the iteration exposes
 
-A loop exposes `@loopId.value` (at any depth, e.g. `@loopId.value.name`) and `@loopId.index`. A for-each component exposes `#id.value` and `#id.index` the same way. Inside a `loop-aggregate`, `@loopId` also exposes the responses the loop's template collected, e.g. `@loopId.trial.answer`. Inside a `count` formula's `where`, `@current` is the input under test.
+A loop exposes `@loopId.value` (at any depth, e.g. `@loopId.value.name`) and `@loopId.index`. A static loop's items are known, so a property path into its value (`@loopId.value.name`, `@loopId.value.meta.tag`) must be one that at least one item has; a string item has no properties. A dynamic loop's items are only known at runtime, so any path is accepted. A for-each component exposes `#id.value` and `#id.index` the same way. Inside a `loop-aggregate`, `@loopId` also exposes the responses the loop's template collected, e.g. `@loopId.trial.answer`. Inside a `count` formula's `where`, `@current` is the input under test.
 
 - **Code:** `invalid-iteration-reference`
 - **Why:** Any other member resolves to `undefined` at runtime: a label renders empty and a condition never matches.
@@ -363,6 +378,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `unreachable-start`       | A start node can never be selected by `selectStartNode`                                 |
 | `invalid-fork-weight`     | A fork weight is zero, negative or not a finite number                                  |
 | `duplicate-data-key`      | Two response fields that can render together on one screen share a `dataKey`             |
+| `foreach-data-key-overwrite` | A response field inside a dynamic `for-each` has a `dataKey` without `{{#id.…}}` for it, so every item writes the same key |
 | `invalid-range`           | A response component's lower bound exceeds its upper bound (or a slider's `min` equals its `max`) |
 | `default-out-of-range`    | A `slider`, `range-slider` or `numeric-input` `defaultValue` lies outside its range (warning) |
 | `invalid-pattern`         | A text field `pattern` is not a valid regular expression                                |
@@ -370,7 +386,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `max-selection-exceeds-options` | A `checkboxes` `max` is larger than its number of options (warning)               |
 | `empty-options`           | An inline option list or a shared option set is empty                                   |
 | `duplicate-option-value`  | An option list or shared option set has two options with the same `value`               |
-| `invalid-iteration-reference` | An `@` or `#` reference names a member other than `value` / `index` (or, in a `loop-aggregate`, a field the loop template collected) |
+| `invalid-iteration-reference` | An `@` or `#` reference names a member other than `value` / `index` (or, in a `loop-aggregate`, a field the loop template collected), or an `@loopId.value.<prop>` path that no item of the static loop has |
 | `loop-not-completed`      | A `loop-aggregate` / `collect-loop` reads a loop that is not guaranteed to have run before it |
 | `loop-level-mismatch`     | A `loop-aggregate` / `collect-loop` runs at a different path level than its loop          |
 | `unknown-loop-screen`     | A `collect-loop` `screen` is not written by the loop template                            |

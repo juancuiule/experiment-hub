@@ -277,6 +277,51 @@ describe('label interpolation', () => {
     expect(screen.getByLabelText("Juan's pick")).toBeInTheDocument();
   });
 
+  it('resolves {{ }} references in radio option tooltips', () => {
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'radio',
+          props: {
+            dataKey: 'rating',
+            label: 'Rating',
+            options: [
+              {
+                label: 'Yes',
+                value: 'yes',
+                tooltip: 'About {{@loop-1.value}}',
+              },
+            ],
+          },
+        },
+      ],
+      { loopData: { 'loop-1': { value: 'running', index: 0 } } },
+    );
+    expect(screen.getByText('About running')).toBeInTheDocument();
+  });
+
+  it('resolves [[ ]] dictionary keys in checkboxes option tooltips', () => {
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'checkboxes',
+          props: {
+            dataKey: 'picks',
+            label: 'Picks',
+            options: [{ label: 'A', value: 'a', tooltip: '[[hint.a]]' }],
+          },
+        },
+      ],
+      {
+        messages: { 'hint.a': 'Pick A for {{$$user.name}}' },
+        data: { user: { name: 'Juan' } },
+      },
+    );
+    expect(screen.getByText('Pick A for Juan')).toBeInTheDocument();
+  });
+
   it('resolves $$ references in text-input placeholder', () => {
     renderScreen(
       [

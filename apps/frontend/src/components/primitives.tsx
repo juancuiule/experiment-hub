@@ -16,8 +16,14 @@ export type RenderProps = {
   sharedOptions?: Record<string, Option[]>;
 };
 
-export function OptionTooltip({ text }: { text: string }) {
-  return <Tooltip>{text}</Tooltip>;
+export function OptionTooltip({
+  text,
+  context,
+}: {
+  text: string;
+  context: Context;
+}) {
+  return <Tooltip>{resolveValuesInString(text, context)}</Tooltip>;
 }
 
 export function Tooltip({ children }: { children: React.ReactNode }) {
