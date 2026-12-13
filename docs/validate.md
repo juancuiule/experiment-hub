@@ -180,6 +180,13 @@ A screen submits each response field under its `dataKey`. Two fields with the sa
 - **Code:** `duplicate-data-key`
 - **Note:** Fields on the `then` and `else` arms of one `conditional` never render together and may share a key. Button payloads are not counted: a payload writes only when its button is clicked, and overriding a field that way is a deliberate pattern (a "skip" button that clears the answer).
 
+### 4.4a Response fields inside a dynamic `for-each` must name the iteration
+
+A `dynamic` for-each renders its component once per item of a list that is only known at runtime, so the validator cannot expand it. A response field anywhere inside it (in a `group`, a `conditional` or a nested static for-each) whose `dataKey` does not contain `{{#id.…}}` for that for-each writes the same key on every item, and the last item silently overwrites the others. Use `{{#id.index}}` or `{{#id.value}}` in the `dataKey`.
+
+- **Code:** `foreach-data-key-overwrite`
+- **Note:** Button payloads are not counted, for the reason given in 4.4.
+
 ### 4.5 Response component props
 
 Each response template has its own prop rules, kept as a registry keyed by template in `check-component-props.ts`.
@@ -371,6 +378,7 @@ Screens, compute nodes and data nodes write into `context.data` under their slug
 | `unreachable-start`       | A start node can never be selected by `selectStartNode`                                 |
 | `invalid-fork-weight`     | A fork weight is zero, negative or not a finite number                                  |
 | `duplicate-data-key`      | Two response fields that can render together on one screen share a `dataKey`             |
+| `foreach-data-key-overwrite` | A response field inside a dynamic `for-each` has a `dataKey` without `{{#id.…}}` for it, so every item writes the same key |
 | `invalid-range`           | A response component's lower bound exceeds its upper bound (or a slider's `min` equals its `max`) |
 | `default-out-of-range`    | A `slider`, `range-slider` or `numeric-input` `defaultValue` lies outside its range (warning) |
 | `invalid-pattern`         | A text field `pattern` is not a valid regular expression                                |
