@@ -4,6 +4,7 @@ import { buildFieldSchema } from './field-schema';
 import {
   DynamicField,
   Field,
+  ForeachItems,
   isButtonPayload,
   isOrderMarker,
   iterateLoops,
@@ -59,9 +60,12 @@ export function buildSchemaFromFields(fields: Field[], context: Context) {
   return baseSchema.superRefine((data: Record<string, unknown>, ctx) => {
     const fullContext = mergeContext(context, { screenData: data });
 
-    // Gated static: gate is already resolved; just evaluate.
+    // Gates resolve here, against the submitted answers and the field's
+    // for-each items, the same way the screen resolves them when it renders.
     for (const f of gatedStatic) {
-      if (!evaluateCondition(f.gate, fullContext)) continue;
+      const gateContext = withItems(fullContext, f.foreachData);
+      const resolved = resolveCondition(f.gate, gateContext);
+      if (!evaluateCondition(resolved, gateContext)) continue;
       addParseIssues(ctx, fieldSchema(f.source, messages), data[f.key], f.key);
     }
 
@@ -70,7 +74,8 @@ export function buildSchemaFromFields(fields: Field[], context: Context) {
     for (const f of dynamicFields) {
       // Hoisted: same schema for every iteration of this field.
       const schema = fieldSchema(f.source, messages);
-      iterateLoops(f.loops, fullContext, (loopCtx) => {
+      const itemsContext = withItems(fullContext, f.foreachData);
+      iterateLoops(f.loops, itemsContext, (loopCtx) => {
         if (f.gate !== null) {
           const resolved = resolveCondition(f.gate, loopCtx);
           if (!evaluateCondition(resolved, loopCtx)) return;
@@ -83,6 +88,12 @@ export function buildSchemaFromFields(fields: Field[], context: Context) {
 }
 
 // Helpers ────────────────────────────────────────────────────────────────────
+
+function withItems(context: Context, foreachData?: ForeachItems): Context {
+  return foreachData
+    ? mergeContext(context, { screenData: { foreachData } })
+    : context;
+}
 
 function addParseIssues(
   ctx: z.RefinementCtx,

@@ -38,27 +38,37 @@ export type TimingEntry = { enteredAt: string; submittedAt: string };
 
 export type ContextData = Record<string, any>;
 
+// What the run decided at each node, keyed by node id (checkpoints by name).
+// The top-level maps of Context hold the latest record of every node. A node
+// inside a loop also records under each iteration it ran in, in that loop's
+// `iterations`, so no iteration's randomization or assignment is lost.
+export type NodeRecords = {
+  checkpoints: { [checkpointName: string]: string };
+  branches: { [branchNodeId: string]: string };
+  forks: { [forkNodeId: string]: string };
+  paths: { [pathNodeId: string]: { order: string[] } };
+  loops: { [loopNodeId: string]: LoopRecord };
+};
+
+export type LoopRecord = {
+  order: string[];
+  // Resolved iteration values aligned 1:1 with `order` (post-shuffle for
+  // randomized loops). Lets loop-aggregate recover each iteration's item
+  // without re-resolving the loop source or reconstructing keys.
+  values: (string | Record<string, unknown>)[];
+  // Records of the nodes inside each iteration, keyed like `order`. Absent
+  // until an iteration records something.
+  iterations?: { [iterKey: string]: Partial<NodeRecords> };
+};
+
 export type Context = Partial<{
   start: { group: string };
-  checkpoints: { [checkpointName: string]: string };
   data: ContextData;
   // In the store this only holds foreachData from the engine.
   // RenderComponent merges live form values (form.watch()) into this key at render time
   // so that $ prefix references ({{$fieldName}}) resolve correctly inside components
   // without requiring a separate key in resolveValuesInString / getValue / conditions.
   screenData: ScreenData;
-  branches: Record<string, string>;
-  forks: Record<string, string>;
-  paths: { [pathNodeId: string]: { order: string[] } };
-  loops: {
-    [loopNodeId: string]: {
-      order: string[];
-      // Resolved iteration values aligned 1:1 with `order` (post-shuffle for
-      // randomized loops). Lets loop-aggregate recover each iteration's item
-      // without re-resolving the loop source or reconstructing keys.
-      values: (string | Record<string, unknown>)[];
-    };
-  };
   loopData: { [loopNodeId: string]: IterativeItem };
   timings: Record<string, Partial<TimingEntry>>;
   // Active locale selected for this run (e.g. "es"). Informational; resolution
@@ -67,7 +77,8 @@ export type Context = Partial<{
   // Flattened messages for the active locale with default-locale fallback
   // merged underneath. Consumed by [[key]] resolution in resolveValuesInString.
   messages: Record<string, string>;
-}>;
+}> &
+  Partial<NodeRecords>;
 
 export type InitialState = { type: 'initial' };
 export type InNodeState = {
