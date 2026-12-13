@@ -11,6 +11,7 @@ import { checkForeachRandomization } from './check-foreach-randomization';
 import { checkDictionaryReferences } from './check-dictionary-references';
 import { checkConditions } from './check-conditions';
 import { checkScreenDataKeys } from './check-screen-data-keys';
+import { checkStartNodes } from './check-start-nodes';
 import { ValidationError } from './types';
 
 export type { ErrorCategory, ValidationError } from './types';
@@ -19,6 +20,7 @@ export function validateExperiment(flow: ExperimentFlow): ValidationError[] {
   return [
     ...checkNodes(flow),
     ...checkConditions(flow),
+    ...checkStartNodes(flow),
     ...checkEdgeEndpoints(flow),
     ...checkCycles(flow),
     ...checkScreenDefinitions(flow),
