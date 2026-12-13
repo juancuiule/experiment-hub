@@ -1,0 +1,1051 @@
+{
+ "$schema": "https://webreel.dev/schema/v1.json",
+ "videos": {
+  "grises-morales": {
+   "url": "http://localhost:3000/experiments/grises-morales",
+   "viewport": {
+    "width": 1440,
+    "height": 1080
+   },
+   "defaultDelay": 350,
+   "output": "grises-morales.mp4",
+   "steps": [
+    {
+     "action": "wait",
+     "text": "Antes de empezar"
+    },
+    {
+     "action": "pause",
+     "ms": 1200
+    },
+    {
+     "action": "pause",
+     "ms": 700
+    },
+    {
+     "action": "click",
+     "text": "Ingresá",
+     "delay": 900
+    },
+    {
+     "action": "wait",
+     "text": "Empezar"
+    },
+    {
+     "action": "pause",
+     "ms": 1500
+    },
+    {
+     "action": "click",
+     "text": "Empezar",
+     "delay": 900
+    },
+    {
+     "action": "wait",
+     "text": "Dilema 1 de 5"
+    },
+    {
+     "action": "pause",
+     "ms": 1400
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 1100
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-poco"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 1100
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-totalmente"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 600
+    },
+    {
+     "action": "wait",
+     "text": "¿Y ahora qué pensás?"
+    },
+    {
+     "action": "pause",
+     "ms": 600
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowLeft",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Siguiente dilema",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "Dilema 2 de 5"
+    },
+    {
+     "action": "pause",
+     "ms": 700
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowLeft",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowLeft",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Leer argumentos",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-totalmente"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-nada"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 600
+    },
+    {
+     "action": "wait",
+     "text": "¿Y ahora qué pensás?"
+    },
+    {
+     "action": "pause",
+     "ms": 600
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Siguiente dilema",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "Dilema 3 de 5"
+    },
+    {
+     "action": "pause",
+     "ms": 700
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowLeft",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Leer argumentos",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-nada"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-bastante"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 600
+    },
+    {
+     "action": "wait",
+     "text": "¿Y ahora qué pensás?"
+    },
+    {
+     "action": "pause",
+     "ms": 600
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Siguiente dilema",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "Dilema 4 de 5"
+    },
+    {
+     "action": "pause",
+     "ms": 700
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Leer argumentos",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-bastante"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-bastante"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 600
+    },
+    {
+     "action": "wait",
+     "text": "¿Y ahora qué pensás?"
+    },
+    {
+     "action": "pause",
+     "ms": 600
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Siguiente dilema",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "Dilema 5 de 5"
+    },
+    {
+     "action": "pause",
+     "ms": 700
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Leer argumentos",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-bastante"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 1400
+    },
+    {
+     "action": "wait",
+     "text": "te parece"
+    },
+    {
+     "action": "pause",
+     "ms": 500
+    },
+    {
+     "action": "click",
+     "selector": "#acuerdo-poco"
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 600
+    },
+    {
+     "action": "wait",
+     "text": "¿Y ahora qué pensás?"
+    },
+    {
+     "action": "pause",
+     "ms": 600
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(2) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(2) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "selector": "form > div:nth-child(3) > div:nth-child(2) > span:nth-child(1)"
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowRight",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "key",
+     "key": "ArrowLeft",
+     "target": "form > div:nth-child(3) [role=slider]",
+     "delay": 60
+    },
+    {
+     "action": "click",
+     "text": "Continuar",
+     "delay": 700
+    },
+    {
+     "action": "wait",
+     "text": "¡Esto último y terminamos!"
+    },
+    {
+     "action": "pause",
+     "ms": 1000
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_1-3",
+     "delay": 200
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_2-3",
+     "delay": 200
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_3-3",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 164
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_4-4",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 140
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_5-2",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 140
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_6-2",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 140
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_7-4",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 164
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_8-3",
+     "delay": 200
+    },
+    {
+     "action": "scroll",
+     "y": 164
+    },
+    {
+     "action": "pause",
+     "ms": 300
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_9-3",
+     "delay": 200
+    },
+    {
+     "action": "click",
+     "selector": "#humildad_10-3",
+     "delay": 200
+    },
+    {
+     "action": "click",
+     "selector": "#edad"
+    },
+    {
+     "action": "key",
+     "key": "Home",
+     "label": "Edad",
+     "target": "#edad"
+    },
+    {
+     "action": "type",
+     "text": "34",
+     "delay": 300
+    },
+    {
+     "action": "select",
+     "selector": "#edad",
+     "value": "34"
+    },
+    {
+     "action": "key",
+     "key": "Enter",
+     "target": "#genero",
+     "delay": 500
+    },
+    {
+     "action": "key",
+     "key": "End",
+     "delay": 300
+    },
+    {
+     "action": "key",
+     "key": "Enter",
+     "delay": 400
+    },
+    {
+     "action": "key",
+     "key": "Enter",
+     "target": "#nivel_educativo",
+     "delay": 500
+    },
+    {
+     "action": "key",
+     "key": "End",
+     "delay": 300
+    },
+    {
+     "action": "key",
+     "key": "Enter",
+     "delay": 400
+    },
+    {
+     "action": "key",
+     "key": "Home",
+     "label": "↓",
+     "target": "form button[type=submit]"
+    },
+    {
+     "action": "pause",
+     "ms": 400
+    },
+    {
+     "action": "click",
+     "selector": "form button[type=submit]"
+    },
+    {
+     "action": "wait",
+     "text": "¡Gracias por participar!",
+     "timeout": 8000
+    },
+    {
+     "action": "pause",
+     "ms": 2500
+    }
+   ]
+  }
+ }
+}
