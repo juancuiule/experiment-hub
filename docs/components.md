@@ -1,6 +1,6 @@
 # Components
 
-key files: `lib/components/index.ts`, `lib/components/content.ts`, `lib/components/response.ts`, `lib/components/layout.ts`, `lib/components/control.ts`
+key files: `packages/engine/components/index.ts`, `packages/engine/components/content.ts`, `packages/engine/components/response.ts`, `packages/engine/components/layout.ts`, `packages/engine/components/control.ts`
 
 Components are the building blocks of screens. Each screen contains an ordered list of `ScreenComponent`s that are rendered in sequence to the participant.
 
@@ -18,7 +18,7 @@ Content components display information to the participant. They have no data col
 
 ### `rich-text`
 
-- `content: string` — HTML/markdown content to render
+- `content: string` — markdown to render (supports answer piping). Raw HTML is not rendered: tags such as `<b>` or `<span>` appear to the participant as literal text.
 
 ### `image`
 
@@ -131,7 +131,7 @@ Collects a multi-line free-form text response. Use instead of `text-input` when 
 
 Validation (each with its own `errorMessage`):
 - `minLength?: { value: number; errorMessage?: string }`
-- `maxLength?: { value: number; errorMessage?: string }` — when set, a character counter is shown to the participant
+- `maxLength?: { value: number; errorMessage?: string }` — validated on submit; no character counter is shown
 - `pattern?: { value: string; errorMessage?: string }` — a regex pattern the input must match. An invalid regex is ignored at runtime (the field behaves as if it had no pattern).
 
 Collected value: `string`
@@ -158,7 +158,7 @@ Collects a single selection from a dropdown list.
 
 - `label: string`
 - `options: OptionsSource` — the option list. Accepts:
-  - `Option[]` — explicit array of `{ label: string; value: string; anchor?: "first" | "last"; tooltip?: string }` objects. When `tooltip` is set on an individual option, an info icon is shown next to the option label; hovering it reveals the tooltip text.
+  - `Option[]` — explicit array of `{ label: string; value: string; anchor?: "first" | "last"; tooltip?: string }` objects. `tooltip` is accepted on any option but `dropdown` does not render it; only `radio` and `checkboxes` show an info icon next to the option label whose hover reveals the tooltip text.
   - `` `$$screen.dataKey` `` — reference to experiment-wide collected data (must be an array of options)
   - `` `@field` `` — field from the current loop iteration value
   - `` `$field` `` — current screen's live form value
@@ -182,7 +182,7 @@ Collects a single selection displayed as a radio button list.
 - `options: OptionsSource` — the option list. Accepts the same variants as `dropdown` above, including `anchor` and `tooltip` on individual `Option` objects.
 - `randomize?: boolean` — if true, the order of options is shuffled for each participant.
 - `reshuffleInLoop?: boolean` — when used inside a loop and `randomize: true`, controls whether the options are reshuffled on each loop iteration (`true`) or keep the first shuffled order (`false`, default).
-- `direction?: "vertical" | "horizontal"` — layout direction for the option list. Defaults to `"vertical"` (stacked). Use `"horizontal"` for short, repetitive labels where a wrapping row layout saves vertical space.
+- `direction?: "vertical" | "horizontal"` — layout of the option list. Defaults to `"vertical"` (stacked rows). `"horizontal"` renders each option as a bordered card in a four-column grid (it wraps onto further rows after four options), which suits short labels.
 
 Collected value: `string` — the `value` of the selected option. Reference as `$$screenSlug.dataKey`. When `randomize: true`, the shuffled order is stored as `dataKey:order`.
 
@@ -239,9 +239,9 @@ Advances the screen when clicked.
 
 ### `group`
 
-Groups a set of components together under a named container. Useful for organizing related components visually or logically.
+Groups a set of components together in one vertical stack. Useful for organizing related components visually or logically.
 
-- `name: string` — identifier for the group
+- `name: string` — required by the type but not rendered or read by the engine; it is only a label for the author
 - `components: ScreenComponent[]` — the nested components to render
 
 ## Control Components
@@ -253,7 +253,7 @@ Control components add conditional rendering and iteration logic within a single
 Renders a component only when a condition is met. Uses the full `Condition` type (the same composable structure used by `branch` nodes).
 
 - `if: Condition` — the condition to evaluate. Accepts a `SimpleCondition` or any compound type (`and`, `or`, `not`). See ConditionConfig Operators below.
-- `component: ScreenComponent` — the component to render when the condition is `true`
+- `then: ScreenComponent` — the component to render when the condition is `true`
 - `else?: ScreenComponent` — optional component to render when the condition is `false`
 
 Example:
@@ -263,7 +263,7 @@ Example:
   template: "conditional",
   props: {
     if: { type: "simple", operator: "eq", dataKey: "$hasChildren", value: true },
-    component: { componentFamily: "response", template: "numeric-input", props: { label: "How many?", dataKey: "childCount" } },
+    then: { componentFamily: "response", template: "numeric-input", props: { label: "How many?", dataKey: "childCount" } },
   },
 }
 ```
@@ -327,11 +327,11 @@ The available operators are:
 | `gt`     | greater than          |
 | `gte`    | greater than or equal |
 
-**Array operators** (work on arrays or strings):
+**Array operators** (`contains` works on arrays only; the `length-*` operators work on arrays or strings):
 
 | Operator     | Meaning                                  |
 | ------------ | ---------------------------------------- |
-| `contains`   | the array includes the given value       |
+| `contains`   | the array includes the given value (a string target never matches) |
 | `length-eq`  | length equals value                      |
 | `length-neq` | length does not equal value              |
 | `length-lt`  | length is less than value                |
@@ -339,4 +339,4 @@ The available operators are:
 | `length-gt`  | length is greater than value             |
 | `length-gte` | length is greater than or equal to value |
 
-For `length-*` operators, if the target is a string, its character length is used. If undefined, the condition evaluates to `false`.
+For `length-*` operators, if the target is a string, its character length is used. A missing (`undefined`/`null`) value counts as length 0, so `length-eq 0`, `length-lte 3` and `length-lt 1` are true for it and `length-gt 0` is false. Base operators return `false` for an `undefined` value, `neq` included.

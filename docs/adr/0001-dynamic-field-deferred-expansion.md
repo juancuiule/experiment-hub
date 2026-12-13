@@ -4,7 +4,7 @@
 
 ## Context
 
-`collectFields()` in `lib/fields.ts` returns `StaticField | DynamicField`. A `DynamicField` carries a `loops` chain that callers must expand via `iterateLoops()`. This looks like a leaky abstraction — callers need to understand loop mechanics.
+`collectFields()` in `packages/engine/fields.ts` returns `StaticField | DynamicField`. A `DynamicField` carries a `loops` chain that callers must expand via `iterateLoops()`. This looks like a leaky abstraction — callers need to understand loop mechanics.
 
 The obvious deepening: replace the union with a single `resolveFields()` that returns only fully-expanded, concrete fields. Both `buildSchemaFromFields` and `defaultsFromFields` would then deal with a uniform type.
 
@@ -18,7 +18,7 @@ Pre-expanding a `$`-prefix for-each would require the form to exist before the s
 
 ## Consequences
 
-- `DynamicField`, `ForEachMeta`, and `iterateLoops` remain exported from `lib/fields.ts`.
+- `DynamicField`, `ForEachMeta`, and `iterateLoops` remain exported from `packages/engine/fields.ts`.
 - `buildSchemaFromFields` calls `iterateLoops` inside `superRefine` with the merged live context. This is load-bearing.
 - Future architecture reviews should not re-propose eliminating `DynamicField` unless the `$`-prefix for-each use-case is removed from the system.
-- The seam that matters for `src/` callers is `buildScreenBindings` — `DynamicField` is an internal concern of `lib/`.
+- The seam that matters for `src/` callers is `buildScreenBindings` — `DynamicField` is an internal concern of `packages/engine/`.

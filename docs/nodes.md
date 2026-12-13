@@ -1,6 +1,6 @@
 # Nodes
 
-key files: `lib/nodes.ts`
+key files: `packages/engine/nodes.ts`, `packages/engine/flow/traverse.ts`
 
 Nodes are the fundamental building blocks of an experiment flow. There are a series of node types that can be used to create a flow, and each node type has a specific function. They are connected to each other through edges, which define the flow of the experiment.
 
@@ -25,7 +25,11 @@ Each of those nodes has a specific configuration or series of props.
 
 The `start` node is the entry point of the experiment flow. It is the first node that is executed when the experiment is run. Most experiments will have only one start node, but it is possible to have multiple start nodes if needed to create multiple entry points for the experiment based on url parameters.
 
-To have multiple start nodes one should use the props with `name` (to determine the name of that group) and `param` (to determine the url parameter `key` and `value` that will be used to determine which start node to use). `param` is an object with the keys `key` and `value`.
+To have multiple start nodes one should use the props with `name` and `param` (the url parameter `key` and `value` that determine which start node to use). `param` is an object with the keys `key` and `value`. `name` is required by the type but the engine never reads it; it is only a label for the author.
+
+`selectStartNode` picks the first start node whose `param.key` is in the query string and whose `param.value` equals the query value (an empty `value` matches any value for that key). With no match it falls back to the first start node in `nodes`. A start node without `props` is never matched by a query.
+
+When the run enters the start node it records the **start group** as `context.start.group`. The group is `"<param.key>=<param.value>"` of the selected start node (for example `"condition=A"`), or `"default"` when the start node has no `props`. It is not `props.name`. The fallback start node records its own group even when the query did not match it.
 
 ## Checkpoint Node
 
@@ -47,7 +51,9 @@ Each branch object has an `id` and a `name` prop that is used to identify the br
 
 The `config` prop accepts the full composable `Condition` type — the same type used by the `conditional` component. This means it supports `SimpleCondition` (`{ type: "simple", operator, dataKey, value }`) as well as compound types: `{ type: "and", conditions: [...] }`, `{ type: "or", conditions: [...] }`, and `{ type: "not", condition: ... }`. The `dataKey` in a simple condition accepts `$$`, `@`, or `$` prefixed references. The `value` can be a literal or a reference too: a string that starts with `$$`, `@`, `$`, or `#` is resolved against the run's data before comparing (`{ dataKey: "$$quiz.guess", operator: "eq", value: "$$quiz.answer" }` compares the two answers), and `{{ }}` tokens inside the `dataKey` are interpolated first. See ConditionConfig Operators in the [Components](./components.md) section for the full operator list.
 
-If there are multiple branch conditions that are true at the same time, the branch node will take the first one that is defined in the edges array. This means that the order of the edges in the experiment configuration can affect the flow of the experiment.
+If there are multiple branch conditions that are true at the same time, the branch node takes the first one in the node's `props.branches` array. The order of the `branch-condition` edges does not matter. When no condition is true, the `branch-default` edge is taken. The branch taken is recorded in `context.branches[branchNodeId]` (`"default"` for the default edge).
+
+Each `props.branches` entry needs its own `branch-condition` edge from `<branchNodeId>.<branchId>`. If a condition wins but its edge is missing, the run throws `Branch node must have a next node for the winning branch`; the validator reports this as `unrouted-branch`.
 
 Branch reconvergence is not required, many branches can lead to different or same nodes but it is not the responsibility of the branch to check that. The connected nodes will determine the flow after the branch node, not the branch node itself.
 
@@ -67,7 +73,9 @@ The `fork` node is used to create a fork in the experiment flow. It has a `name`
 
 The `Fork` type has an `id` and a `name` prop that is used to identify the fork, an optional `description` prop that is used to provide a description of the fork, and a `weight` prop that is used to determine the probability of that fork being taken. To determine the fork to be taken we should sum the weights of all the forks and then generate a random number based on that distribution.
 
-Fork nodes should not have sequential edges connecting them to other nodes, since the flow after a fork node is determined by the nodes connected fork edges.
+A fork without a `weight` counts as weight 1. The fork taken is recorded in `context.forks[forkNodeId]`.
+
+Fork nodes must not have sequential edges (the validator reports `invalid-edge`), since the flow after a fork node is determined by its fork edges.
 
 ## Loop Node
 
@@ -86,7 +94,7 @@ Both types also accept an optional `randomized?` (boolean) prop. When `true`, th
 Both loop types also accept an optional `itemKey?: string` prop. By default an object-valued iteration is keyed by its 1-based index, so its data lands at `context.data.<loopId>["1"]`, `["2"]`, etc. Setting `itemKey` to a property name keys each object iteration by `String(item[itemKey])` instead — e.g. with `itemKey: "id"` and items `[{ id: "cat" }, { id: "dog" }]`, data lands at `context.data.<loopId>.cat` and `context.data.<loopId>.dog`.
 
 - `itemKey` is a **no-op for plain-string values** — the string itself is used as the key, as before.
-- `$$loops.<loopId>.order` stores the resolved **key strings** (`["cat", "dog"]` above; the string values themselves for string loops).
+- `context.loops[loopId].order` stores the resolved **key strings** (`["cat", "dog"]` above; the string values themselves for string loops). This lives outside `context.data`, so it is not reachable with a `$$` reference: `$$` reads only `context.data`. The `loop-aggregate` and `collect-loop` formulas read it for you.
 - `@loopId.value` still exposes the **full object** during iteration — `itemKey` only affects the data-path key.
 - For `static` loops, every object value must contain the `itemKey` property; a missing property is caught by `validateExperiment()` (error code `loop-item-key-missing`).
 - For `dynamic` loops, a missing property at runtime **silently falls back** to the 1-based index for that iteration.
@@ -104,7 +112,7 @@ A compute `split` formula chops a list into bins so a dynamic loop can present a
 - `input` is a `$$`/`$` reference to a context array, or an inline array — same shape as `sample`.
 - `mode` selects how `n` is interpreted; `n` is always a positive integer.
 - **`mode: 'size'`** — bins of `n` items; the final bin holds the remainder (10 items, `n: 3` → `[3,3,3,1]`).
-- **`mode: 'into'`** — exactly `n` bins; each bin gets `floor(len/n)` items and the **last bins absorb the remainder** (10 items, `n: 3` → `[3,3,4]`). When `n` exceeds the item count at runtime, empty bins are dropped (`n: 3` over 2 items → `[[a],[b]]`); the inline-array overflow case is rejected by `validateExperiment()` (`split-bins-exceed-items`).
+- **`mode: 'into'`** — exactly `n` bins; each bin gets `floor(len/n)` items and the remainder is spread one item each over the **trailing bins** (10 items, `n: 3` → `[3,3,4]`; 11 items, `n: 3` → `[3,4,4]`). When `n` exceeds the item count at runtime, empty bins are dropped (`n: 3` over 2 items → `[[a],[b]]`); the inline-array overflow case is rejected by `validateExperiment()` (`split-bins-exceed-items`).
 - Order is preserved — compose a `sample` formula upstream to randomize first.
 - Non-positive / non-integer `n` is caught by validation (`invalid-split-size`).
 
@@ -132,7 +140,7 @@ The result is read **from a later node** via `$$<computeId>.<outputKey>.<field>`
   formula: { type: 'sum', inputs: ['$$collect.ans.question-1', '$$collect.ans.question-6', /* ... */ ] } }
 ```
 
-It must be a separate downstream node: a compute node's own outputs aren't in `context.data` until all its computations have run, so the flattened object can't be referenced within the same node.
+Read the flattened object from a separate downstream node: a compute node's own outputs aren't in `context.data` until all its computations have run, so `$$<computeId>.…` can't reach it within the same node, and a dotted `$ans.question-1` input is not resolved by the numeric formulas (see Compute Node).
 
 ## Compute Node
 
@@ -142,7 +150,9 @@ The available formula types are `sum`, `mean`, `min`, `max`, `count`, `condition
 
 The `condition` of a `conditional` formula and the `where` of a `count` formula resolve reference values the same way branch conditions do: a `value` starting with `$$`, `@`, `$`, or `#` is read from the run's data before comparing.
 
-A compute node's own outputs are not visible to its sibling computations — a `$name` formula input can only reference an output declared earlier in the same node (see [Data Keys](./data-keys.md#inside-compute-formulas)), so chained derivations need separate compute nodes. Compute nodes are auto-traversed: they render no participant UI.
+Computations run in array order, and a later computation can read an earlier output of the same node as `$outputKey` (see [Data Keys](./data-keys.md#inside-compute-formulas)). The validator rejects a `$name` that is not declared earlier in the node (`unknown-compute-output-reference`). In the numeric formulas (`sum`, `mean`, `min`, `max`, `count`, `lookup`, `sample`, `split`) `$name` matches the output key exactly, so a dotted path into an object output such as `$ans.question-1` reads nothing; a `conditional` formula's `condition` does accept dotted paths.
+
+The outputs are written to `context.data` under the node id only after every computation has run, so `$$<computeId>.<outputKey>` is not readable inside the same node. Read it from a later node. Compute nodes are auto-traversed: they render no participant UI.
 
 ## Data Node
 

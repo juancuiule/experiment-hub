@@ -11,7 +11,10 @@ export interface BaseContentComponent<
   props: Props;
 }
 
-/** Renders a block of HTML/markdown `content` (supports answer piping). */
+/**
+ * Renders a block of markdown `content` (supports answer piping). Raw HTML is
+ * not rendered: tags show up as literal text.
+ */
 export type RichTextComponent = BaseContentComponent<
   'rich-text',
   { content: string }

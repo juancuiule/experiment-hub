@@ -1,6 +1,6 @@
 # Answer Piping
 
-key files: `lib/resolve.ts`, `src/components/Label.tsx`
+key files: `packages/engine/resolve.ts`, `apps/frontend/src/components/Label.tsx`
 
 Answer piping lets you interpolate collected data, loop context, and live screen values into any user-visible string prop using `{{ }}` template syntax.
 
@@ -37,7 +37,7 @@ The following props currently support interpolation:
 
 ## How it works
 
-`resolveValuesInString(text, context)` in `lib/resolve.ts` is the single implementation. It scans for `{{prefix.path}}` tokens (`prefix` is `$$`/`$`/`@`/`#`; `path` allows word chars, dots, hyphens, and one level of nested `{{ }}`, e.g. `{{$$loop.{{#forEach.index}}.answer}}`) via `TEMPLATE_TOKEN_RE` (in `lib/tokens.ts`) and resolves each token through `getValue(key, context)`.
+`resolveValuesInString(text, context)` in `packages/engine/resolve.ts` is the single implementation. It scans for `{{prefix.path}}` tokens (`prefix` is `$$`/`$`/`@`/`#`; `path` allows word chars, dots, hyphens, and one level of nested `{{ }}`, e.g. `{{$$loop.{{#forEach.index}}.answer}}`) via `TEMPLATE_TOKEN_RE` (in `packages/engine/tokens.ts`) and resolves each token through `getValue(key, context)`.
 
 The `Label` component in `src/components/Label.tsx` calls `resolveValuesInString` before passing text to the markdown renderer, so labels also support inline markdown on top of interpolation.
 

@@ -44,7 +44,7 @@ Entry point of a run. When several exist, the runner picks the one whose `props.
 _Avoid_: root, entry node.
 
 **checkpoint**:
-Persistence point: calls `send()` with the Context collected so far, so partial data survives participant abandonment.
+Persistence point: the engine calls the `onCheckpoint` handler with the Context collected so far (the frontend wires it to `send.ts`), so partial data survives participant abandonment.
 _Avoid_: save node, submission.
 
 **screen**:
@@ -52,7 +52,7 @@ Renders its referenced Screen's components; advancing submits the screen's form 
 _Avoid_: page node, question node.
 
 **branch**:
-Conditional split: takes the first arm (by edge order) whose `Condition` evaluates true. A condition `value` may itself be a data key (`value: '$$quiz.answer'`); it's resolved before comparing. Reconvergence is not enforced.
+Conditional split: takes the first arm (in `props.branches` order, not edge order) whose `Condition` evaluates true, else the `branch-default` edge. A condition `value` may itself be a data key (`value: '$$quiz.answer'`); it's resolved before comparing. Reconvergence is not enforced.
 _Avoid_: decision, if-node.
 
 **fork**:
@@ -68,7 +68,7 @@ Repeats its template nodes once per item — `static` (inline `values`) or `dyna
 _Avoid_: repeat, iterator.
 
 **compute**:
-Derives values from already-collected data via named `Computation`s (formulas: sum, mean, count, lookup, sample, split, collect-loop, …). Outputs are reachable as `$$<computeId>.<outputKey>`; sibling computations can't see each other's outputs, so chained derivations need separate compute nodes.
+Derives values from already-collected data via named `Computation`s (formulas: sum, mean, count, lookup, sample, split, collect-loop, …). Outputs are reachable as `$$<computeId>.<outputKey>`; a later computation reads an earlier output of the same node as `$outputKey`, but the outputs only land in `context.data` once the whole node has run, so `$$<computeId>.<outputKey>` is readable from later nodes only.
 _Avoid_: calculator, scoring node.
 
 **data**:
@@ -94,7 +94,7 @@ Where a run sits: `initial`, `in-node`, `in-path`, `in-loop`, or `end`. Path and
 _Avoid_: phase, status.
 
 **Context**:
-The accumulated record of a run: collected `data`, `branches`/`forks` taken, `paths`/`loops` orders, `checkpoints` timestamps, `timings`, active `locale`/`messages`. Everything a `$$` reference can read.
+The accumulated record of a run: collected `data`, `branches`/`forks` taken, `paths`/`loops` orders, `checkpoints` timestamps, `timings`, active `locale`/`messages`. A `$$` reference reads only `context.data`; the rest is engine bookkeeping or reached through `@` and `$`.
 _Avoid_: state (that's the traversal position), store (the Zustand store holds both).
 
 **dataPath**:
@@ -102,7 +102,7 @@ The nesting path under which the current screen's data lands in `context.data` �
 _Avoid_: namespace.
 
 **Start group**:
-The `props.name` of the start node selected for this run, recorded as `context.start.group`. The query-param key is arbitrary; the group name is what gets stored.
+The `"<param.key>=<param.value>"` of the start node selected for this run (`"default"` when that start node has no `props`), recorded as `context.start.group`. The start node's `props.name` is never read.
 _Avoid_: condition, cohort.
 
 **Stepper**:

@@ -106,7 +106,7 @@ export type TextInputComponent = BaseResponseComponent<
 /**
  * Collects multi-line free-form text — use over `text-input` for longer answers.
  * `lines` sets the initial visible height; supports the same `TextValidation`
- * rules (a `maxLength` also shows a live character counter).
+ * rules (`maxLength` is validated on submit; no character counter is shown).
  *
  * Collected value: `string`.
  */
@@ -142,7 +142,8 @@ export type TimeInputComponent = BaseResponseComponent<
 /**
  * One choice in a dropdown/radio/checkboxes list. `value` is stored on
  * selection; `label` is shown. `anchor` pins the option to the `first`/`last`
- * end of a shuffled list; `tooltip` adds an info icon with hover text.
+ * end of a shuffled list; `tooltip` adds an info icon with hover text in
+ * `radio` and `checkboxes` (`dropdown` does not render it).
  */
 export type Option = {
   label: string;
@@ -199,7 +200,7 @@ export type DropdownComponent = BaseResponseComponent<
  * Single selection shown as a radio-button list. Same `options`/`randomize`/
  * `reshuffleInLoop` semantics as `dropdown` (shuffled order recorded under
  * `<dataKey>:order`). `direction` controls layout: `'vertical'` (default) or
- * `'horizontal'` (wrapping row, useful for short labels).
+ * `'horizontal'` (option cards in a four-column grid, useful for short labels).
  *
  * Collected value: `string` (the selected option's `value`).
  */
