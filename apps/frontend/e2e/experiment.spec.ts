@@ -30,6 +30,15 @@ test.describe('Experiment integration', () => {
     await expect(page.getByLabel('How many children?')).not.toBeVisible();
   });
 
+  test('selects a card-style radio option when the participant clicks its text', async ({ page }) => {
+    await completeConsent(page);
+    await page.getByText('No', { exact: true }).click();
+    await expect(page.getByRole('radio', { name: 'No' })).toBeChecked();
+    await page.getByText('Yes', { exact: true }).click();
+    await expect(page.getByRole('radio', { name: 'Yes' })).toBeChecked();
+    await expect(page.getByLabel('How many children?')).toBeVisible();
+  });
+
   test('routes to done screen directly when user selects No for children', async ({ page }) => {
     await completeConsent(page);
     await page.getByRole('radio', { name: 'No' }).click();

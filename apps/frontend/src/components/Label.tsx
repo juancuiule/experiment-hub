@@ -25,7 +25,10 @@ const allowedElements = [
   'p',
 ];
 
-function RenderText({
+// The rich-text body of a label, without the <label> element — for text that
+// sits inside an element which already labels a control (a nested <label>
+// is invalid HTML and swallows clicks in Chromium).
+export function LabelText({
   children,
   context,
 }: {
@@ -60,7 +63,7 @@ function RenderText({
 export function Label({ children, context, tooltip, ...props }: Props) {
   const label = (
     <label {...props}>
-      <RenderText context={context}>{children}</RenderText>
+      <LabelText context={context}>{children}</LabelText>
     </label>
   );
 
@@ -69,7 +72,7 @@ export function Label({ children, context, tooltip, ...props }: Props) {
       <div className="flex items-center gap-2">
         {label}
         <Tooltip>
-          <RenderText context={context}>{tooltip}</RenderText>
+          <LabelText context={context}>{tooltip}</LabelText>
         </Tooltip>
       </div>
     );

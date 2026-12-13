@@ -9,7 +9,7 @@ import { Context, ContextData } from '@experiment-hub/engine/types';
 import * as RadioGroupPrimitive from '@radix-ui/react-radio-group';
 import { Controller, UseFormReturn } from 'react-hook-form';
 import { twMerge } from 'tailwind-merge';
-import { Label } from '../Label';
+import { Label, LabelText } from '../Label';
 import { FieldError, OptionTooltip } from '../primitives';
 
 type Props = {
@@ -69,12 +69,11 @@ export function Radio({ component, form, context, sharedOptions }: Props) {
                   >
                     <RadioGroupPrimitive.Indicator className="bg-content-active h-2 w-2 rounded-full" />
                   </RadioGroupPrimitive.Item>
-                  <Label
-                    context={context}
-                    className="group-has-data-[state=checked]:text-content-active cursor-pointer text-sm"
-                  >
-                    {opt.label}
-                  </Label>
+                  {/* The card is already the option's <label>; a nested one
+                      would capture clicks on the text without a control. */}
+                  <span className="group-has-data-[state=checked]:text-content-active cursor-pointer text-sm">
+                    <LabelText context={context}>{opt.label}</LabelText>
+                  </span>
                   {opt.tooltip && <OptionTooltip text={opt.tooltip} />}
                 </label>
               ) : (

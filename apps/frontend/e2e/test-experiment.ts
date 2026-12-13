@@ -85,6 +85,9 @@ export const testExperiment: ExperimentFlow = {
               { label: 'Yes', value: 'yes' },
               { label: 'No', value: 'no' },
             ],
+            // Horizontal renders each option as a clickable card — the layout
+            // whose option text must select the option (see experiment.spec).
+            direction: 'horizontal',
           },
         },
         {
