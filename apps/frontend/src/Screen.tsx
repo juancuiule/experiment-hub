@@ -1,11 +1,13 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useForm } from 'react-hook-form';
 
 import { deepMerge } from '@experiment-hub/engine/flow';
 import { Option } from '@experiment-hub/engine/components/response';
+import { builtinMessage } from '@experiment-hub/engine/i18n';
+import { resolveValuesInString } from '@experiment-hub/engine/resolve';
 import { FrameworkScreen } from '@experiment-hub/engine/screen';
 import { augmentSubmitData, buildScreenBindings } from '@experiment-hub/engine/screen-bindings';
 import { Context, ContextData } from '@experiment-hub/engine/types';
@@ -46,7 +48,22 @@ export function Screen({
 
   const error = useExperimentStore((s) => s.error);
 
+  // minDuration counts from the first commit of this mount, not from when
+  // traversal entered the node. Experiment keys Screen per visit (loop
+  // iterations included), so every visit gets a fresh clock.
+  const shownAt = useRef(0);
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, []);
+  const [tooFast, setTooFast] = useState(false);
+
   const onSubmit = (data: ContextData) => {
+    const { minDuration } = screen;
+    const early =
+      minDuration !== undefined &&
+      performance.now() - shownAt.current < minDuration.ms;
+    setTooFast(early);
+    if (early) return;
     onNext(augmentSubmitData(data, context));
   };
 
@@ -72,6 +89,15 @@ export function Screen({
           />
         ))}
       </form>
+      {tooFast && (
+        <p className="text-error my-2" role="alert">
+          {resolveValuesInString(
+            screen.minDuration?.message ??
+              builtinMessage('validation.minDuration', liveContext.messages),
+            liveContext,
+          )}
+        </p>
+      )}
       {error && (
         <p className="text-error my-2" role="alert">
           {error}
