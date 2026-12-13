@@ -4246,6 +4246,53 @@ describe('response dataKeys within one screen', () => {
     expect(codes(onScreen([forEach('same')]))).toContain('duplicate-data-key');
     expect(validateExperiment(onScreen([forEach('v-{{#fe.value}}')]))).toEqual([]);
   });
+
+  describe('inside a dynamic for-each', () => {
+    // Its item count is only known at runtime, so a dataKey that does not
+    // name the iteration writes the same key on every item.
+    const dynamicForEach = (component: any) => ({
+      componentFamily: 'control' as const,
+      template: 'for-each' as const,
+      props: { type: 'dynamic' as const, dataKey: '$$d.list' as const, id: 'fe', component },
+    });
+    const listed = (components: any[]) =>
+      linear(
+        [
+          { id: 'd', type: 'data', props: { name: 'd', data: { list: ['x', 'y'] } } },
+          makeScreen('s-q', 'q'),
+        ],
+        [{ slug: 'q', components }],
+      );
+
+    it('reports a response dataKey that does not reference the for-each', () => {
+      expect(codes(listed([dynamicForEach(numberField('answer'))]))).toContain(
+        'foreach-data-key-overwrite',
+      );
+    });
+
+    it('reports it inside a conditional or a static for-each too', () => {
+      const staticForEach = {
+        componentFamily: 'control' as const,
+        template: 'for-each' as const,
+        props: { type: 'static' as const, values: ['a', 'b'], id: 'inner', component: numberField('v-{{#inner.value}}') },
+      };
+      expect(
+        codes(listed([numberField('a'), dynamicForEach(conditional(numberField('answer')))])),
+      ).toContain('foreach-data-key-overwrite');
+      expect(codes(listed([dynamicForEach(staticForEach)]))).toContain(
+        'foreach-data-key-overwrite',
+      );
+    });
+
+    it('accepts a dataKey that references the for-each item or index', () => {
+      expect(
+        validateExperiment(listed([dynamicForEach(numberField('v-{{#fe.index}}'))])),
+      ).toEqual([]);
+      expect(
+        validateExperiment(listed([dynamicForEach(numberField('v-{{#fe.value}}'))])),
+      ).toEqual([]);
+    });
+  });
 });
 
 describe('fork weights', () => {
