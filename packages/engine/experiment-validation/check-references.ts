@@ -90,11 +90,11 @@ function referencesInFormula(
     case 'mean':
     case 'min':
     case 'max':
-      return [{ refs: formula.inputs }];
+      return [{ refs: formula.inputs.flatMap(sourceRefs) }];
     case 'count': {
       const { inputs, where } = formula;
       return [
-        { refs: inputs },
+        { refs: inputs.flatMap(sourceRefs) },
         {
           refs: where ? referencesInCondition(where) : [],
           loops: [['current', 'any']],
@@ -104,7 +104,7 @@ function referencesInFormula(
     case 'conditional':
       return [{ refs: referencesInCondition(formula.condition) }];
     case 'lookup':
-      return [{ refs: [formula.input] }];
+      return [{ refs: sourceRefs(formula.input) }];
     case 'loop-aggregate': {
       // @ refs to another loop are reported by the loopId mismatch check.
       const refs = [
@@ -128,10 +128,13 @@ function referencesInFormula(
       return [];
     case 'sample':
     case 'split': {
-      const n =
-        typeof formula.n === 'string' && parseRef(formula.n) ? [formula.n] : [];
+      const n = typeof formula.n === 'string' ? sourceRefs(formula.n) : [];
       return [
-        { refs: Array.isArray(formula.input) ? [...n] : [formula.input, ...n] },
+        {
+          refs: Array.isArray(formula.input)
+            ? n
+            : [...sourceRefs(formula.input), ...n],
+        },
       ];
     }
     default:
@@ -154,6 +157,14 @@ function extractRefs(text: string): string[] {
   }
   const ref = parseRef(text);
   return ref ? [`${ref.prefix}${ref.path}`] : [];
+}
+
+// A loop dataKey or formula input is read with getValue(), which interpolates
+// nested {{ }} tokens before it resolves the reference, so only the inner
+// references of `$$outer.{{@outer.value.id}}.pick` can be checked statically.
+// A string that is no reference at all is returned whole, to be reported.
+function sourceRefs(source: string): string[] {
+  return parseRefWithNested(source) ? extractRefs(source) : [source];
 }
 
 // The members an @ or # id exposes. A loop or for-each iteration exposes its
@@ -474,7 +485,7 @@ function referencesInNode(node: FrameworkNode): string[] {
     }
     case 'loop': {
       if (node.props.type === 'dynamic') {
-        return [node.props.dataKey];
+        return sourceRefs(node.props.dataKey);
       }
       return [];
     }

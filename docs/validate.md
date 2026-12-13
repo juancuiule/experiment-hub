@@ -209,6 +209,12 @@ If a `$$path.to.value` token appears in any interpolated text prop (`label`, `co
 
 - **Code:** `unavailable-reference`
 
+### 5.1a A dynamic loop `dataKey` and a formula input must be available
+
+A dynamic loop's `dataKey` and a formula's `inputs` / `input` (and a `sample` formula's `n` when it is a reference) are read with `getValue()` where the node runs, so the same availability rules apply. Both accept `$$` data and `@` loop items (`@outer.value.items`); a formula input also accepts `$` for an earlier output of its compute node. `getValue()` interpolates nested `{{ }}` tokens before it resolves the reference, so `$$outer.{{@outer.value.id}}.pick.items` reads what an earlier node wrote in the same `outer` iteration. Only its inner references (`@outer.value.id`) are checked, the same way as condition `dataKey`s and component text. A string that is no reference at all is reported.
+
+- **Code:** `unavailable-reference`, or `invalid-reference` for an `@` id that is not an enclosing loop
+
 ### 5.2 `@` token in a component label or content must be inside a loop template
 
 An `@value` or `@index` token is only valid when the screen is a direct or indirect child of a loop node. Using it outside a loop means `context.currentItem` is `undefined` at runtime.

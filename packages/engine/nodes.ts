@@ -1,5 +1,5 @@
 import { Condition } from './conditions';
-import { DataPrefix, RefPrefix, ScreenPrefix } from './tokens';
+import { DataPrefix, LoopPrefix, RefPrefix, ScreenPrefix } from './tokens';
 
 export type NodeType =
   | 'start'
@@ -137,8 +137,11 @@ export interface ForkNode extends BaseNode {
 
 /**
  * Repeats its contained nodes once per item. A `static` loop lists its `values`
- * inline; a `dynamic` loop resolves them at runtime from a `$$`-prefixed
- * `dataKey` (an array collected earlier, e.g. via `sample`/`split`). Items may
+ * inline; a `dynamic` loop resolves them at runtime from its `dataKey`: a `$$`
+ * reference to an array collected earlier (e.g. via `sample`/`split`), or an
+ * `@` reference into an enclosing loop's item. Nested `{{ }}` tokens are
+ * interpolated first, so `$$outer.{{@outer.value.id}}.pick.items` reads data
+ * written earlier in the same outer iteration. Items may
  * be strings or objects. `randomized` shuffles the items once on entry (the
  * resulting order is published to `context.loops[loopId].order`); `stepper`
  * adds an optional progress indicator. Per-iteration data nests under
@@ -148,7 +151,7 @@ export interface LoopNode extends BaseNode {
   type: 'loop';
   props: (
     | { type: 'static'; values: (string | Record<string, unknown>)[] }
-    | { type: 'dynamic'; dataKey: `${DataPrefix}${string}` }
+    | { type: 'dynamic'; dataKey: `${DataPrefix | LoopPrefix}${string}` }
   ) & {
     stepper?: StepperConfig;
     randomized?: boolean;
@@ -164,12 +167,13 @@ export interface LoopNode extends BaseNode {
 }
 
 /**
- * A data reference accepted as a formula input: either `$$`-prefixed (a value
- * collected earlier in the experiment, e.g. `$$screenSlug.field`) or
- * `$`-prefixed (an output of the current compute node). See docs/data-keys.md
- * for the full prefix list.
+ * A data reference accepted as a formula input: `$$`-prefixed (a value
+ * collected earlier in the experiment, e.g. `$$screenSlug.field`), `$`-prefixed
+ * (an output of the current compute node) or `@`-prefixed (the current item of
+ * an enclosing loop). A `$$` path may contain nested `{{ }}` tokens, which are
+ * interpolated first. See docs/data-keys.md for the full prefix list.
  */
-export type FormulaInput = `${DataPrefix | ScreenPrefix}${string}`;
+export type FormulaInput = `${DataPrefix | ScreenPrefix | LoopPrefix}${string}`;
 
 /**
  * Sums the numeric values of every input. Each input is coerced with
@@ -239,7 +243,7 @@ export type LookupFormula = {
 };
 
 /**
- * Randomly samples up to `n` items from `input` (a `$$`/`$` reference to a
+ * Randomly samples up to `n` items from `input` (a `$$`/`$`/`@` reference to a
  * context array, or an inline array). The pool is shuffled and the first `n`
  * taken, so `n` larger than the pool returns the whole pool shuffled. A
  * non-array `input` yields `[]`. Commonly composed upstream of a dynamic loop

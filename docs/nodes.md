@@ -75,7 +75,7 @@ The `loop` node is used to create a loop in the experiment flow. It can be one o
 
 The `static` loop node has a `values` prop (`(string | Record<string, unknown>)[]`) that is used to define the different values that will be iterated over in the loop. Values may be plain strings or objects.
 
-The `dynamic` loop node has a `dataKey` prop (must be `$$`-prefixed, e.g. `$$screenSlug.myList`) that references an array collected earlier in the experiment (e.g. via a `sample` formula). Each element of that array becomes one loop iteration value, and elements may be strings or objects.
+The `dynamic` loop node has a `dataKey` prop that references an array: one collected earlier in the experiment with a `$$` reference (e.g. `$$screenSlug.myList`, or the output of a `sample` formula), or a property of an enclosing loop's item with an `@` reference (e.g. `@outer.value.items`). Nested `{{ }}` tokens are interpolated first, so `$$outer.{{@outer.value.id}}.pick.items` loops over what a `pick` screen collected earlier in the same `outer` iteration. Each element of that array becomes one loop iteration value, and elements may be strings or objects.
 
 Both types of loop have a `stepper?` prop that allows to configure an optional stepper to be shown at the top of the screen to indicate the progress of the participant in that loop. This stepper is exactly the same as the one used in the `path` node, with the same `StepperConfig` type.
 

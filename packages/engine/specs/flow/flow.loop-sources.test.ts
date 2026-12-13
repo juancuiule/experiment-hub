@@ -5,7 +5,11 @@ import {
   traverse,
 } from '@experiment-hub/engine/flow';
 import { validateExperiment } from '@experiment-hub/engine/experiment-validation';
-import { LoopNode, ComputeNode } from '@experiment-hub/engine/nodes';
+import {
+  ComputeNode,
+  FormulaInput,
+  LoopNode,
+} from '@experiment-hub/engine/nodes';
 import { ExperimentFlow, FlowStep } from '@experiment-hub/engine/types';
 import { makeScreen, seedRandom, seq } from '../test-helpers';
 
@@ -24,10 +28,13 @@ const outer: LoopNode = {
   },
 };
 
-const dynamicLoop = (id: string, dataKey: string): LoopNode => ({
+const dynamicLoop = (
+  id: string,
+  dataKey: Extract<LoopNode['props'], { type: 'dynamic' }>['dataKey'],
+): LoopNode => ({
   id,
   type: 'loop',
-  props: { type: 'dynamic', dataKey } as LoopNode['props'],
+  props: { type: 'dynamic', dataKey },
 });
 
 const pickScreen = {
@@ -77,7 +84,7 @@ function flowWith(
   };
 }
 
-const sample = (input: string, n: number): ComputeNode => ({
+const sample = (input: FormulaInput, n: number): ComputeNode => ({
   id: 'c',
   type: 'compute',
   props: {
@@ -85,7 +92,7 @@ const sample = (input: string, n: number): ComputeNode => ({
     computations: [
       {
         outputKey: 'sampled',
-        formula: { type: 'sample', input, n } as never,
+        formula: { type: 'sample', input, n },
       },
     ],
   },
@@ -146,7 +153,7 @@ describe('a loop over data written earlier in the same iteration', () => {
   it('a loop dataKey that is not a reference is still reported', () => {
     const flow = flowWith(
       [makeScreen('pick')],
-      dynamicLoop('inner', 'outer.{{@outer.value.id}}.pick.items'),
+      dynamicLoop('inner', 'outer.{{@outer.value.id}}.pick.items' as never),
       [pickScreen],
     );
     expect(validateExperiment(flow).map((e) => e.code)).toContain(
