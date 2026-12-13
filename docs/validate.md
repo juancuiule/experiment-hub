@@ -62,6 +62,8 @@ The node ID extracted from `edge.from` (stripping `.branchId` / `.forkId` suffix
 
 Each node type requires specific outgoing edge types to function. The flow engine throws or silently terminates when these are missing.
 
+A `screen`, `checkpoint`, `compute`, `data`, `path` or `loop` node with no outgoing `sequential` edge ends the chain it was entered in. Inside a path child or a loop template that is legitimate: the child or iteration is finished and the container moves on. At the top level it ends the run. So the validator requires a `sequential` edge out of these nodes only where a top-level chain reaches them. Chains follow `sequential`, `branch-condition`, `branch-default` and `fork-edge` edges and stay in the container they started in, so the last node of a chain such as `first → branch → armA | armB → last` inside a loop template needs no edge out. A node that a top-level chain also reaches still needs one, and so does a node no chain reaches (it is reported as unreachable too).
+
 ### 3.1 `start` — must have exactly one `sequential` edge out
 
 `flow.ts:traverseInNode` throws `"Start node must have a next node"` when there is no sequential edge.
@@ -135,9 +137,9 @@ A `path-contains` edge whose source is not a path node would orphan a screen (it
 
 - **Code:** `invalid-edge`
 
-### 3.11 `data` — must have a `sequential` edge out unless nested
+### 3.11 `data` — must have a `sequential` edge out where a top-level chain reaches it
 
-A `data` node with no next node ends the run (`traverseInNode` returns `{ type: "end" }`), the same as a screen or compute node. Outside a path or loop template it needs a sequential edge.
+A `data` node with no next node ends the run when a top-level chain reaches it, the same as a screen or compute node. Inside a path child or a loop template it may end the chain (see above).
 
 - **Code:** `missing-edge`
 
