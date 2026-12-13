@@ -4319,3 +4319,150 @@ describe('data node termination', () => {
     expect(codes(flow)).toContain('missing-edge');
   });
 });
+
+describe('config shape', () => {
+  const shapeCodes = (input: unknown) => validateExperiment(input as any).map((e) => e.code);
+
+  it.each([
+    ['a non-object config', 'nope'],
+    ['nodes that are not an array', { nodes: {}, edges: [] }],
+    [
+      'a branch node without branches',
+      linear([{ id: 'b', type: 'branch', props: { name: 'b' } } as any]),
+    ],
+    [
+      'an edge without a target',
+      { ...minimalFlow, edges: [...minimalFlow.edges, { type: 'sequential', from: 's1' }] },
+    ],
+    ['an unknown node type', linear([{ id: 'x', type: 'teleport' } as any])],
+    [
+      'a radio without options',
+      linear([makeScreen('s-q', 'q')], [
+        {
+          slug: 'q',
+          components: [
+            { componentFamily: 'response', template: 'radio', props: { dataKey: 'a', label: 'A' } } as any,
+          ],
+        },
+      ]),
+    ],
+    [
+      'an unknown component template',
+      linear([makeScreen('s-q', 'q')], [
+        { slug: 'q', components: [{ componentFamily: 'content', template: 'marquee', props: {} } as any] },
+      ]),
+    ],
+    [
+      'a condition without a dataKey',
+      linear([makeScreen('s-q', 'q')], [
+        {
+          slug: 'q',
+          components: [
+            {
+              componentFamily: 'control',
+              template: 'conditional',
+              props: { if: { type: 'simple', operator: 'eq', value: 1 }, then: richText('x') },
+            } as any,
+          ],
+        },
+      ]),
+    ],
+    [
+      'a loop-aggregate sum without a field',
+      loopThenCompute([
+        { outputKey: 'x', formula: { type: 'loop-aggregate', loopId: 'L', op: 'sum' } },
+      ]),
+    ],
+  ])('reports %s as invalid-shape instead of throwing', (_case, input) => {
+    expect(() => validateExperiment(input as any)).not.toThrow();
+    expect(shapeCodes(input)).toContain('invalid-shape');
+  });
+
+  it('names where the shape is wrong', () => {
+    const flow = linear([{ id: 'b', type: 'branch', props: { name: 'b' } } as any]);
+    expect(messages(flow).join('\n')).toContain('nodes[1].props.branches');
+  });
+
+  it('ignores keys the model does not define', () => {
+    const flow = { ...minimalFlow, editor: { zoom: 2 } } as ExperimentFlow;
+    expect(validateExperiment(flow)).toEqual([]);
+  });
+});
+
+describe('response component props', () => {
+  const response = (template: string, props: object) => ({
+    componentFamily: 'response' as const,
+    template,
+    props: { dataKey: 'a', label: 'A', ...props },
+  });
+  const onScreen = (component: any, extra: Partial<ExperimentFlow> = {}) =>
+    linear([makeScreen('s-q', 'q')], [{ slug: 'q', components: [component] }], extra);
+  const issues = (component: any, extra?: Partial<ExperimentFlow>) =>
+    validateExperiment(onScreen(component, extra));
+  const opts = (...values: string[]) => values.map((value) => ({ label: value, value }));
+
+  it('accepts well-formed props', () => {
+    for (const component of [
+      response('slider', { min: 1, max: 7, defaultValue: 4 }),
+      response('range-slider', { min: 0, max: 10, defaultValue: [2, 8] }),
+      response('numeric-input', { min: 3, max: 3, defaultValue: 3 }),
+      response('checkboxes', { options: opts('x', 'y', 'z'), min: 1, max: 3 }),
+      response('text-input', { minLength: { value: 2 }, maxLength: { value: 5 }, pattern: { value: '^[a-z]+$' } }),
+      response('likert-scale', { options: [{ value: '1' }, { value: '2' }] }),
+    ]) {
+      expect(issues(component)).toEqual([]);
+    }
+  });
+
+  it.each([
+    ['slider min above max', response('slider', { min: 5, max: 1 })],
+    ['slider min equal to max', response('slider', { min: 5, max: 5 })],
+    ['slider min above the default max', response('slider', { min: 200 })],
+    ['range-slider min equal to max', response('range-slider', { min: 3, max: 3 })],
+    ['numeric-input min above max', response('numeric-input', { min: 5, max: 1 })],
+    ['checkboxes min above max', response('checkboxes', { options: opts('x', 'y', 'z'), min: 3, max: 2 })],
+    ['text minLength above maxLength', response('text-area', { minLength: { value: 9 }, maxLength: { value: 3 } })],
+  ])('reports invalid-range for %s', (_case, component) => {
+    expect(issues(component).map((e) => e.code)).toContain('invalid-range');
+  });
+
+  it.each([
+    ['slider', response('slider', { defaultValue: 150 })],
+    ['numeric-input', response('numeric-input', { min: 0, max: 10, defaultValue: -1 })],
+    ['range-slider', response('range-slider', { min: 0, max: 10, defaultValue: [2, 20] })],
+  ])('warns when a %s default is out of range', (_case, component) => {
+    const issue = issues(component).find((e) => e.code === 'default-out-of-range');
+    expect(issue?.severity).toBe('warning');
+  });
+
+  it('reports a checkboxes min larger than its option count', () => {
+    const component = response('checkboxes', { options: opts('x', 'y'), min: 3 });
+    expect(issues(component).map((e) => e.code)).toContain('min-selection-exceeds-options');
+  });
+
+  it('warns about a checkboxes max larger than its option count', () => {
+    const component = response('checkboxes', { options: opts('x', 'y'), max: 3 });
+    const issue = issues(component).find((e) => e.code === 'max-selection-exceeds-options');
+    expect(issue?.severity).toBe('warning');
+  });
+
+  it('reports a pattern that is not a valid regular expression', () => {
+    const component = response('text-input', { pattern: { value: '([a-z' } });
+    expect(issues(component).map((e) => e.code)).toContain('invalid-pattern');
+  });
+
+  it.each([
+    ['radio', response('radio', { options: opts('x', 'x') }), {}],
+    ['likert-scale', response('likert-scale', { options: [{ value: '1' }, { value: '1' }] }), {}],
+    ['shared option set', response('dropdown', { options: '%set' }), { options: { set: opts('x', 'x') } }],
+  ])('reports duplicate option values in a %s', (_case, component, extra) => {
+    expect(issues(component, extra).map((e) => e.code)).toContain('duplicate-option-value');
+  });
+
+  it.each([
+    ['radio', response('radio', { options: [] }), {}],
+    ['shared option set', response('dropdown', { options: '%set' }), { options: { set: [] } }],
+  ])('reports an empty option list in a %s', (_case, component, extra) => {
+    expect(issues(component, extra).map((e) => e.code)).toContain('empty-options');
+  });
+});
