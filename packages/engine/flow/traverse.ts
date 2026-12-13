@@ -493,25 +493,15 @@ async function settlePath(
   const { state, experiment, handlers } = step;
   const childPath = [...(step.dataPath ?? []), state.node.id];
   let current = inner;
-  let previous = state.innerState;
   let index = state.step;
 
   while (current.state.type === 'exit') {
-    // A branch inside the path may have navigated us directly to a later path
-    // child (e.g. via branch-default). Advance from that child's position to
-    // avoid revisiting it.
-    if (previous.type === 'in-node') {
-      const endedNodeId = previous.node.id;
-      const childIndex = state.children.findIndex((c) => c.id === endedNodeId);
-      if (childIndex > index) index = childIndex;
-    }
     index += 1;
     if (index >= state.children.length) {
       return continueAfter(step, state.node.id, current.context);
     }
-    previous = initialState(experiment, current.context, state.children[index]);
     current = await enterStep({
-      state: previous,
+      state: initialState(experiment, current.context, state.children[index]),
       experiment,
       context: current.context,
       dataPath: childPath,
@@ -523,10 +513,19 @@ async function settlePath(
     return { ...step, state: current.state, context: current.context };
   }
 
+  // A branch inside the path may have navigated straight to a later path
+  // child. Make it the active child so the ones in between are not replayed.
+  const resting = current.state;
+  const restingChild =
+    'node' in resting
+      ? state.children.findIndex((c) => c.id === resting.node.id)
+      : -1;
+  const activeChild = Math.max(index, restingChild);
+
   if (index === state.step) {
     return {
       ...step,
-      state: { ...state, innerState: current.state },
+      state: { ...state, step: activeChild, innerState: resting },
       context: current.context,
     };
   }
@@ -549,8 +548,8 @@ async function settlePath(
     ...step,
     state: {
       ...state,
-      step: index,
-      innerState: current.state,
+      step: activeChild,
+      innerState: resting,
       visibleStep: state.visibleStep + 1,
       visibleTotal: state.visibleTotal + visibleTotalDelta,
     },
