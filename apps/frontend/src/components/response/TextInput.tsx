@@ -34,7 +34,7 @@ export function TextInput({ component, form, context }: Props) {
           placeholder ? resolveValuesInString(placeholder, context) : undefined
         }
       />
-      <FieldError message={errors[dataKey]?.message as string | undefined} />
+      <FieldError context={context} message={errors[dataKey]?.message as string | undefined} />
     </div>
   );
 }

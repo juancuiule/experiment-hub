@@ -1,9 +1,37 @@
 import { z } from 'zod';
 import { ResponseComponent } from './components/response';
+import { BuiltinMessageKey, builtinMessage } from './i18n';
 
-export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
+// An invalid author regex must not take the screen down; until the static
+// validator rejects it, the field behaves as if it had no pattern.
+function compilePattern(source: string): RegExp | null {
+  try {
+    return new RegExp(source);
+  } catch {
+    console.warn(`Ignoring invalid pattern "${source}" in screen validation.`);
+    return null;
+  }
+}
+
+// A numeric input's "no answer" arrives as null (untouched), NaN (cleared,
+// via valueAsNumber) or '' / undefined. All of them collect as null.
+function toNumberOrNull(v: unknown): unknown {
+  if (v === undefined || v === null || v === '') return null;
+  const n = typeof v === 'string' ? Number(v) : v;
+  return typeof n === 'number' && Number.isNaN(n) ? null : n;
+}
+
+// `messages` is the study dictionary (context.messages); built-in fallbacks
+// are looked up there before falling back to English. Author-supplied
+// `errorMessage`s are returned raw and resolved by the renderer in context.
+export function buildFieldSchema(
+  component: ResponseComponent,
+  messages?: Record<string, string>,
+): z.ZodTypeAny {
+  const t = (key: BuiltinMessageKey, value?: string | number | boolean) =>
+    builtinMessage(key, messages, value);
   const { required = true, errorMessage } = component.props;
-  const msg = errorMessage ?? 'This field is required';
+  const msg = errorMessage ?? t('validation.required');
 
   switch (component.template) {
     case 'text-input':
@@ -14,21 +42,21 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
       if (minLength)
         base = base.min(
           minLength.value,
-          minLength.errorMessage ??
-            `Must be at least ${minLength.value} characters`,
+          minLength.errorMessage ?? t('validation.minLength', minLength.value),
         );
       if (maxLength)
         base = base.max(
           maxLength.value,
-          maxLength.errorMessage ??
-            `Must be at most ${maxLength.value} characters`,
+          maxLength.errorMessage ?? t('validation.maxLength', maxLength.value),
         );
-      if (pattern)
+      const regex = pattern ? compilePattern(pattern.value) : null;
+      if (regex)
         base = base.regex(
-          new RegExp(pattern.value),
-          pattern.errorMessage ?? 'Invalid format',
+          regex,
+          pattern?.errorMessage ?? t('validation.pattern'),
         );
-      return required ? base : base.optional();
+      // An optional field left blank skips every rule.
+      return required ? base : z.union([z.literal(''), base]).optional();
     }
 
     case 'date-input':
@@ -58,12 +86,12 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
           min ?? 1,
           errorMessage ??
             (min !== undefined && min > 1
-              ? `Select at least ${min} options`
-              : 'Please select at least one option'),
+              ? t('validation.minSelected', min)
+              : t('validation.atLeastOne')),
         );
       }
       if (max !== undefined) {
-        base = base.max(max, errorMessage ?? `Select at most ${max} options`);
+        base = base.max(max, t('validation.maxSelected', max));
       }
       return base;
     }
@@ -77,28 +105,29 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
 
     case 'numeric-input': {
       const { min, max } = component.props;
-      let base = z.coerce.number();
-      if (min !== undefined)
-        base = base.min(min, errorMessage ?? `Must be at least ${min}`);
-      if (max !== undefined)
-        base = base.max(max, errorMessage ?? `Must be at most ${max}`);
-      return required ? base : base.optional();
+      let base = z.number({ error: msg });
+      if (min !== undefined) base = base.min(min, t('validation.min', min));
+      if (max !== undefined) base = base.max(max, t('validation.max', max));
+      return z.preprocess(toNumberOrNull, required ? base : base.nullable());
     }
 
     case 'slider': {
       const { min = 0, max = 100, minValue, maxValue } = component.props;
 
       const buildCoerceBase = () => {
-        let base = z.coerce.number().min(min).max(max);
+        let base = z.coerce
+          .number()
+          .min(min, t('validation.min', min))
+          .max(max, t('validation.max', max));
         if (minValue)
           base = base.min(
             minValue.value,
-            minValue.errorMessage ?? `Must be at least ${minValue.value}`,
+            minValue.errorMessage ?? t('validation.min', minValue.value),
           );
         if (maxValue)
           base = base.max(
             maxValue.value,
-            maxValue.errorMessage ?? `Must be at most ${maxValue.value}`,
+            maxValue.errorMessage ?? t('validation.max', maxValue.value),
           );
         return base;
       };
@@ -127,10 +156,14 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
 
     case 'range-slider': {
       const { min = 0, max = 100 } = component.props;
+      const bound = z
+        .number()
+        .min(min, t('validation.min', min))
+        .max(max, t('validation.max', max));
       const pairSchema = z
-        .tuple([z.number().min(min).max(max), z.number().min(min).max(max)])
+        .tuple([bound, bound])
         .refine(([lo, hi]) => lo <= hi, {
-          message: 'Lower bound must not exceed upper bound',
+          message: t('validation.rangeOrder'),
         });
 
       if (required) {
@@ -139,9 +172,12 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
             (v) => v,
             z
               .any()
-              .refine((v) => v !== undefined && v !== null && Array.isArray(v), {
-                message: msg,
-              }),
+              .refine(
+                (v) => v !== undefined && v !== null && Array.isArray(v),
+                {
+                  message: msg,
+                },
+              ),
           )
           .pipe(pairSchema as z.ZodTypeAny) as z.ZodTypeAny;
       }
@@ -153,7 +189,7 @@ export function buildFieldSchema(component: ResponseComponent): z.ZodTypeAny {
       const { shouldBe } = component.props;
       if (shouldBe !== undefined) {
         return z.boolean().refine((v) => v === shouldBe, {
-          message: errorMessage ?? `Must be ${shouldBe}`,
+          message: errorMessage ?? t('validation.mustBe', shouldBe),
         });
       }
       return required

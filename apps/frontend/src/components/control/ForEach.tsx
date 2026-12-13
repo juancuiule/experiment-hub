@@ -2,7 +2,7 @@
 
 import { ForEachComponent } from '@experiment-hub/engine/components/control';
 import { mergeContext } from '@experiment-hub/engine/flow';
-import { getValue } from '@experiment-hub/engine/resolve';
+import { forEachItems } from '@experiment-hub/engine/fields';
 import { Context, ContextData } from '@experiment-hub/engine/types';
 import { Fragment, useMemo } from 'react';
 import { UseFormReturn } from 'react-hook-form';
@@ -25,32 +25,24 @@ export function ForEach({
 }: Props) {
   const { component: template } = component.props;
 
-  const items: string[] = useMemo(() => {
-    // A randomized for-each has its presentation order computed once at screen
-    // entry and stored in context; prefer it so the order is stable across
-    // re-renders and never recomputed locally.
-    const shuffled =
-      context.screenData?.shuffledForeachOrders?.[component.props.id];
-    if (shuffled) return shuffled;
-
-    return component.props.type === 'static'
-      ? component.props.values
-      : (getValue(component.props.dataKey, context) as string[]) || [];
-  }, [context]);
+  const items = useMemo(
+    () => forEachItems(component, context),
+    [component, context],
+  );
 
   return (
     <>
-      {items.map((itemValue, index) => {
+      {items.map(({ value, index }) => {
         const itemContext: Context = mergeContext(context, {
           screenData: {
             foreachData: {
-              [component.props.id]: { value: itemValue, index },
+              [component.props.id]: { value, index },
             },
           },
         });
 
         return (
-          <Fragment key={`${component.props.id}-${JSON.stringify(itemValue)}`}>
+          <Fragment key={`${component.props.id}-${JSON.stringify(value)}`}>
             {renderChild({
               component: template,
               form,

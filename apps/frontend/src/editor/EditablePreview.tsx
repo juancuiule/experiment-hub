@@ -3,7 +3,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import { evaluateCondition } from '@experiment-hub/engine/conditions';
 import type { ScreenComponent } from '@experiment-hub/engine/components';
 import { deepMerge, mergeContext } from '@experiment-hub/engine/flow';
-import { getValue } from '@experiment-hub/engine/resolve';
+import { forEachItems } from '@experiment-hub/engine/fields';
 import { buildScreenBindings } from '@experiment-hub/engine/screen-bindings';
 import type { FrameworkScreen } from '@experiment-hub/engine/screen';
 import type {
@@ -145,20 +145,8 @@ function EditableComponent(props: InnerProps) {
       );
     }
     if (component.template === 'for-each') {
-      const p = component.props as {
-        type: 'static' | 'dynamic';
-        values?: string[];
-        dataKey?: string;
-        id: string;
-        component: ScreenComponent;
-      };
-      const items =
-        (context.screenData?.shuffledForeachOrders?.[p.id] as
-          | string[]
-          | undefined) ??
-        (p.type === 'static'
-          ? (p.values ?? [])
-          : ((getValue(p.dataKey ?? '', context) as string[] | null) ?? []));
+      const p = component.props;
+      const items = forEachItems(component, context);
       return (
         <>
           {items.length === 0 && (
@@ -167,10 +155,10 @@ function EditableComponent(props: InnerProps) {
               {p.type === 'static' ? 'values' : p.dataKey})
             </span>
           )}
-          {items.map((item, i) => {
+          {items.map(({ value, index }, i) => {
             const itemContext = mergeContext(context, {
               screenData: {
-                foreachData: { [p.id]: { value: item, index: i } },
+                foreachData: { [p.id]: { value, index } },
               },
             });
             return (

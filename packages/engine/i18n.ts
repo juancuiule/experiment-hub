@@ -92,3 +92,37 @@ export function buildMessages(
     flattenMessages(active),
   );
 }
+
+// Participant-facing strings the runtime shows when the author supplied none.
+// A study localizes any of them by defining the same key in its dictionary;
+// `{value}` stands for the rule's threshold.
+export const BUILTIN_MESSAGES = {
+  'validation.required': 'This field is required',
+  'validation.minLength': 'Must be at least {value} characters',
+  'validation.maxLength': 'Must be at most {value} characters',
+  'validation.pattern': 'Invalid format',
+  'validation.min': 'Must be at least {value}',
+  'validation.max': 'Must be at most {value}',
+  'validation.minSelected': 'Select at least {value} options',
+  'validation.atLeastOne': 'Please select at least one option',
+  'validation.maxSelected': 'Select at most {value} options',
+  'validation.rangeOrder': 'Lower bound must not exceed upper bound',
+  'validation.mustBe': 'Must be {value}',
+  'ui.selectOne': 'Select one',
+  'ui.continue': 'Continue',
+} as const;
+
+export type BuiltinMessageKey = keyof typeof BUILTIN_MESSAGES;
+
+// Returns the study's message for a built-in key, or the English default. The
+// result may still hold [[ ]] / {{ }} tokens; callers resolve it in context.
+export function builtinMessage(
+  key: BuiltinMessageKey,
+  messages: Record<string, string> | undefined,
+  value?: string | number | boolean,
+): string {
+  const template = messages?.[key] ?? BUILTIN_MESSAGES[key];
+  return value === undefined
+    ? template
+    : template.split('{value}').join(String(value));
+}

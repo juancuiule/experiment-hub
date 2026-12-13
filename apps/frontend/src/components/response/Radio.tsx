@@ -101,6 +101,7 @@ export function Radio({ component, form, context, sharedOptions }: Props) {
             )}
           </RadioGroupPrimitive.Root>
           <FieldError
+            context={context}
             message={errors[dataKey]?.message as string | undefined}
           />
         </div>

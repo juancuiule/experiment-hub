@@ -121,6 +121,7 @@ export function Slider({ component, form, context }: Props) {
               </div>
             )}
             <FieldError
+              context={context}
               message={errors[dataKey]?.message as string | undefined}
             />
           </div>

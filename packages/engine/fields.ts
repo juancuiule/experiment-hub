@@ -1,4 +1,5 @@
 import { ScreenComponent } from './components';
+import { ForEachComponent } from './components/control';
 import { ButtonComponent } from './components/layout';
 import { hasRandomizedOptions, ResponseComponent } from './components/response';
 import { Condition, resolveCondition } from './conditions';
@@ -232,4 +233,31 @@ export function iterateLoops(
     });
   }
   go(chain, baseCtx);
+}
+
+// The items a for-each renders, in presentation order. `index` is always the
+// item's position in the source list, so `{{#id.index}}` keys and gates match
+// what `iterateLoops` validates and stay stable across participants; a
+// randomized for-each only changes the order. A shown value missing from the
+// source (a stale order in the editor preview) gets index -1.
+export function forEachItems(
+  component: ForEachComponent,
+  context: Context,
+): { value: unknown; index: number }[] {
+  const { props } = component;
+  const source: unknown =
+    props.type === 'static' ? props.values : getValue(props.dataKey, context);
+  const sourceItems = Array.isArray(source)
+    ? source.map((value, index) => ({ value, index }))
+    : [];
+  const shown = context.screenData?.shuffledForeachOrders?.[props.id];
+  if (!shown) return sourceItems;
+
+  const unclaimed = [...sourceItems];
+  return shown.map((value: unknown) => {
+    const at = unclaimed.findIndex(
+      (item) => JSON.stringify(item.value) === JSON.stringify(value),
+    );
+    return at === -1 ? { value, index: -1 } : unclaimed.splice(at, 1)[0];
+  });
 }
