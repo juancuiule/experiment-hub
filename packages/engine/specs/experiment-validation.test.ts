@@ -4096,3 +4096,61 @@ describe('data written twice in one run', () => {
     expect(codes(flow)).toContain('data-overwrite');
   });
 });
+
+describe('loop-aggregate and collect-loop placement', () => {
+  const count = { outputKey: 'n', formula: { type: 'loop-aggregate', loopId: 'L', op: 'count' } };
+  const collect = (screen: string) => ({
+    outputKey: 'all',
+    formula: { type: 'collect-loop', loopId: 'L', screen },
+  });
+
+  it('accepts a compute that runs after its loop at the same level', () => {
+    expect(validateExperiment(loopThenCompute([count, collect('trial')]))).toEqual([]);
+  });
+
+  it('reports a compute that runs before its loop', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        makeCompute('c', [count]),
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'y'] } },
+        makeScreen('s-t', 'trial'),
+        end,
+      ],
+      edges: [
+        seq('start', 'c'),
+        seq('c', 'L'),
+        { type: 'loop-template', from: 'L', to: 's-t' },
+        seq('L', 'end'),
+      ],
+      screens: [{ slug: 'trial', components: [numberField('answer')] }],
+    };
+    expect(codes(flow)).toContain('loop-not-completed');
+  });
+
+  it('reports a compute outside the path its loop ran in', () => {
+    const flow: ExperimentFlow = {
+      nodes: [
+        start,
+        { id: 'p', type: 'path', props: { name: 'p' } },
+        { id: 'L', type: 'loop', props: { type: 'static', values: ['x', 'y'] } },
+        makeScreen('s-t', 'trial'),
+        makeCompute('c', [count]),
+        end,
+      ],
+      edges: [
+        seq('start', 'p'),
+        { type: 'path-contains', from: 'p', to: 'L', order: 0 },
+        { type: 'loop-template', from: 'L', to: 's-t' },
+        seq('p', 'c'),
+        seq('c', 'end'),
+      ],
+      screens: [{ slug: 'trial', components: [numberField('answer')] }],
+    };
+    expect(codes(flow)).toContain('loop-level-mismatch');
+  });
+
+  it('reports a collect-loop screen that is not in the loop template', () => {
+    expect(codes(loopThenCompute([collect('nope')]))).toContain('unknown-loop-screen');
+  });
+});
