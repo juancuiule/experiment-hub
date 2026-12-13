@@ -9,8 +9,5 @@ export {
   selectStartNode,
   startExperiment,
   traverse,
-  traverseInLoop,
-  traverseInNode,
-  traverseInPath,
 } from './traverse';
 export type { FlowHandlers, ScreenView } from './traverse';
