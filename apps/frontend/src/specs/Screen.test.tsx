@@ -1420,7 +1420,12 @@ describe('live context propagation (hoisted form.watch)', () => {
               componentFamily: 'control',
               template: 'conditional',
               props: {
-                if: { type: 'simple', dataKey: '$show', operator: 'eq', value: 'yes' },
+                if: {
+                  type: 'simple',
+                  dataKey: '$show',
+                  operator: 'eq',
+                  value: 'yes',
+                },
                 then: {
                   componentFamily: 'content',
                   template: 'rich-text',
@@ -1447,14 +1452,287 @@ describe('submit error display', () => {
   });
 
   it('renders an alert when the store has an error', () => {
-    useExperimentStore.setState({ error: 'Something went wrong while saving your answer. Please try again.' });
+    useExperimentStore.setState({
+      error: 'Something went wrong while saving your answer. Please try again.',
+    });
     renderScreen([]);
     expect(screen.getByRole('alert')).toBeInTheDocument();
-    expect(screen.getByRole('alert')).toHaveTextContent('Something went wrong while saving your answer. Please try again.');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Something went wrong while saving your answer. Please try again.',
+    );
   });
 
   it('does not render an alert when error is null', () => {
     renderScreen([]);
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  });
+});
+
+describe('participant submits what the config allows (#119)', () => {
+  const submitButton = {
+    componentFamily: 'layout',
+    template: 'button',
+    props: { text: 'Submit' },
+  } as const;
+
+  it('blocks an untouched required numeric-input instead of recording 0', async () => {
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'numeric-input',
+          props: { dataKey: 'age', label: 'Age' },
+        },
+        submitButton,
+      ],
+      {},
+      onNext,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).not.toHaveBeenCalled();
+    expect(screen.getByText('This field is required')).toBeInTheDocument();
+  });
+
+  it('lets an optional numeric-input be cleared and submits null', async () => {
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'numeric-input',
+          props: { dataKey: 'age', label: 'Age', required: false },
+        },
+        submitButton,
+      ],
+      {},
+      onNext,
+    );
+
+    await userEvent.type(screen.getByLabelText('Age'), '5');
+    await userEvent.clear(screen.getByLabelText('Age'));
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).toHaveBeenCalledWith({ age: null });
+  });
+
+  it('submits an optional text-input left empty despite minLength and pattern', async () => {
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: {
+            dataKey: 'code',
+            label: 'Code',
+            required: false,
+            minLength: { value: 3 },
+            pattern: { value: '^[A-Z]+$' },
+          },
+        },
+        submitButton,
+      ],
+      {},
+      onNext,
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).toHaveBeenCalledWith({ code: '' });
+  });
+
+  it('still validates an optional text-input once something is typed', async () => {
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: {
+            dataKey: 'code',
+            label: 'Code',
+            required: false,
+            minLength: { value: 3 },
+          },
+        },
+        submitButton,
+      ],
+      {},
+      onNext,
+    );
+
+    await userEvent.type(screen.getByLabelText('Code'), 'ab');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).not.toHaveBeenCalled();
+    expect(
+      screen.getByText('Must be at least 3 characters'),
+    ).toBeInTheDocument();
+  });
+
+  it('renders and submits a screen whose pattern is not a valid regex', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: { dataKey: 'code', label: 'Code', pattern: { value: '(' } },
+        },
+        submitButton,
+      ],
+      {},
+      onNext,
+    );
+
+    await userEvent.type(screen.getByLabelText('Code'), 'anything');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).toHaveBeenCalledWith({ code: 'anything' });
+    warn.mockRestore();
+  });
+
+  it('keys a randomized for-each item by its source index, not its shown position', async () => {
+    const onNext = vi.fn().mockResolvedValue(undefined);
+    renderScreen(
+      [
+        {
+          componentFamily: 'control',
+          template: 'for-each',
+          props: {
+            id: 'f',
+            type: 'static',
+            values: ['a', 'b', 'c'],
+            randomized: true,
+            component: {
+              componentFamily: 'response',
+              template: 'text-input',
+              props: {
+                dataKey: 'ans_{{#f.index}}',
+                label: 'Item {{#f.value}}',
+                required: false,
+              },
+            },
+          },
+        },
+        submitButton,
+      ],
+      { screenData: { shuffledForeachOrders: { f: ['c', 'a', 'b'] } } },
+      onNext,
+    );
+
+    await userEvent.type(screen.getByLabelText('Item c'), 'x');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(onNext).toHaveBeenCalledWith({
+      ans_0: '',
+      ans_1: '',
+      ans_2: 'x',
+      'f:order': ['c', 'a', 'b'],
+    });
+  });
+
+  it('pipes a [[key]] errorMessage through the study dictionary', async () => {
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: {
+            dataKey: 'name',
+            label: 'Name',
+            errorMessage: '[[errors.name]]',
+          },
+        },
+        submitButton,
+      ],
+      { messages: { 'errors.name': 'Ingresá tu nombre' } },
+    );
+
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(screen.getByText('Ingresá tu nombre')).toBeInTheDocument();
+  });
+
+  it('localizes built-in validation messages from the study dictionary', async () => {
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: { dataKey: 'name', label: 'Name' },
+        },
+        {
+          componentFamily: 'response',
+          template: 'text-input',
+          props: {
+            dataKey: 'code',
+            label: 'Code',
+            required: false,
+            minLength: { value: 3 },
+          },
+        },
+        submitButton,
+      ],
+      {
+        messages: {
+          'validation.required': 'Campo obligatorio',
+          'validation.minLength': 'Mínimo {value} caracteres',
+        },
+      },
+    );
+
+    await userEvent.type(screen.getByLabelText('Code'), 'ab');
+    await userEvent.click(screen.getByRole('button', { name: 'Submit' }));
+
+    expect(screen.getByText('Campo obligatorio')).toBeInTheDocument();
+    expect(screen.getByText('Mínimo 3 caracteres')).toBeInTheDocument();
+  });
+
+  it('localizes the default button text and dropdown placeholder', () => {
+    renderScreen(
+      [
+        {
+          componentFamily: 'response',
+          template: 'dropdown',
+          props: {
+            dataKey: 'pick',
+            label: 'Pick',
+            options: [{ label: 'A', value: 'a' }],
+          },
+        },
+        { componentFamily: 'layout', template: 'button', props: {} },
+      ],
+      { messages: { 'ui.continue': 'Continuar', 'ui.selectOne': 'Elegí una' } },
+    );
+
+    expect(
+      screen.getByRole('button', { name: 'Continuar' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Elegí una')).toBeInTheDocument();
+  });
+
+  it('keeps English defaults for a study without a dictionary', () => {
+    renderScreen([
+      {
+        componentFamily: 'response',
+        template: 'dropdown',
+        props: {
+          dataKey: 'pick',
+          label: 'Pick',
+          options: [{ label: 'A', value: 'a' }],
+        },
+      },
+      { componentFamily: 'layout', template: 'button', props: {} },
+    ]);
+
+    expect(
+      screen.getByRole('button', { name: 'Continue' }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Select one')).toBeInTheDocument();
   });
 });
