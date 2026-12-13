@@ -45,7 +45,7 @@ The `branch` node is used to create a branching point in the experiment flow. It
 
 Each branch object has an `id` and a `name` prop that is used to identify the branch, an optional `description` prop that is used to provide a description of the branch, and a `config` prop that is used to configure under which condition the branch should be taken.
 
-The `config` prop accepts the full composable `Condition` type — the same type used by the `conditional` component. This means it supports `SimpleCondition` (`{ type: "simple", operator, dataKey, value }`) as well as compound types: `{ type: "and", conditions: [...] }`, `{ type: "or", conditions: [...] }`, and `{ type: "not", condition: ... }`. The `dataKey` in a simple condition accepts `$$`, `@`, or `$` prefixed references. See ConditionConfig Operators in the [Components](./components.md) section for the full operator list.
+The `config` prop accepts the full composable `Condition` type — the same type used by the `conditional` component. This means it supports `SimpleCondition` (`{ type: "simple", operator, dataKey, value }`) as well as compound types: `{ type: "and", conditions: [...] }`, `{ type: "or", conditions: [...] }`, and `{ type: "not", condition: ... }`. The `dataKey` in a simple condition accepts `$$`, `@`, or `$` prefixed references. The `value` can be a literal or a reference too: a string that starts with `$$`, `@`, `$`, or `#` is resolved against the run's data before comparing (`{ dataKey: "$$quiz.guess", operator: "eq", value: "$$quiz.answer" }` compares the two answers), and `{{ }}` tokens inside the `dataKey` are interpolated first. See ConditionConfig Operators in the [Components](./components.md) section for the full operator list.
 
 If there are multiple branch conditions that are true at the same time, the branch node will take the first one that is defined in the edges array. This means that the order of the edges in the experiment configuration can affect the flow of the experiment.
 
@@ -56,6 +56,8 @@ Branch reconvergence is not required, many branches can lead to different or sam
 The `path` node is used to create a path in the experiment flow. It has a `name` prop that is used to identify the path, a `description` prop that is used to provide a description of the path, a `randomized` prop that is used to determine if the path should be randomized or not, and a `stepper` props that allows to configure and optional stepper to be shown at the top of the screen to indicate the progress of the participant in that path.
 
 The only required props is the `name` prop. The stepper configuration is an object with the `StepperConfig` type that has two properties: `label?` and `style`. The `label` property is a string that defines the label to be shown in the stepper, and the `style` property is a string that defines the style of the stepper (e.g. `continuous` or `dashed`). In the label prop `{index}` will be replaced by the current step index, and `{total}` will be replaced by the total number of steps in that path.
+
+A path's steps are the screens the participant sees inside it, at any depth: the screens of a branch or fork arm, every iteration of a loop child, and the screens of a nested path all count, one step each. The total is recounted after every screen from the data collected so far, so it can change mid-path once a branch's condition data or a dynamic loop's items are known. It never drops below the current step, so the stepper never shows more than 100%.
 
 > **Note:** The `{index}` / `{total}` substitution syntax in stepper labels is an accidental divergence from the `{{ }}` double-brace syntax used by answer piping. These will be unified in a future cleanup — stepper labels will use `{{index}}` and `{{total}}` instead.
 
@@ -138,6 +140,8 @@ The `compute` node derives values from data collected earlier in the run. It has
 
 The available formula types are `sum`, `mean`, `min`, `max`, `count`, `conditional`, `lookup`, `sample`, `split`, `loop-aggregate`, and `collect-loop`. The `split` and `collect-loop` formulas are documented under the loop node above, since their main use is paginating and recombining loop questionnaires.
 
+The `condition` of a `conditional` formula and the `where` of a `count` formula resolve reference values the same way branch conditions do: a `value` starting with `$$`, `@`, `$`, or `#` is read from the run's data before comparing.
+
 A compute node's own outputs are not visible to its sibling computations — a `$name` formula input can only reference an output declared earlier in the same node (see [Data Keys](./data-keys.md#inside-compute-formulas)), so chained derivations need separate compute nodes. Compute nodes are auto-traversed: they render no participant UI.
 
 ## Data Node
@@ -148,4 +152,6 @@ Use it for experiment configuration that belongs in context rather than inline i
 
 ## End Node
 
-The `end` node terminates the flow. It takes no props, renders no participant UI, and is auto-traversed.
+The `end` node terminates the run. It takes no props, renders no participant UI, and is auto-traversed.
+
+It ends the whole run wherever it sits: at the top level, as a path child, inside a loop iteration, or at the end of a branch arm inside either. It never just finishes the enclosing path or loop. A path or loop moves on when the chain of nodes inside it runs out of nodes (a node with no outgoing sequential edge), so a screen-out branch inside a screening path can send excluded participants straight to `end`.

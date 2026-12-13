@@ -60,11 +60,17 @@ export function evaluateFormula(
           screenData: nodeOutputs,
           loopData: { current: val },
         });
-        return evaluateCondition(formula.where, evalCtx);
+        return evaluateCondition(
+          resolveCondition(formula.where, evalCtx),
+          evalCtx,
+        );
       }).length;
     case 'conditional': {
       const ctxWithOutputs = mergeContext(context, { screenData: nodeOutputs });
-      return evaluateCondition(formula.condition, ctxWithOutputs)
+      return evaluateCondition(
+        resolveCondition(formula.condition, ctxWithOutputs),
+        ctxWithOutputs,
+      )
         ? formula.then
         : formula.else;
     }

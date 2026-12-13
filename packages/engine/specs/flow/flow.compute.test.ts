@@ -612,3 +612,50 @@ describe("compute node — sample formula (object pool)", () => {
     expect(new Set(ids).size).toBe(ids.length);
   });
 });
+
+describe("compute node — condition values that reference data", () => {
+  const flow: ExperimentFlow = {
+    nodes: [
+      { id: "start", type: "start" },
+      makeScreen("s1", "q"),
+      makeCompute("score", [
+        {
+          outputKey: "passed",
+          formula: {
+            type: "conditional",
+            condition: { type: "simple", operator: "gte", dataKey: "$$q.score", value: "$$q.bar" },
+            then: "yes",
+            else: "no",
+          },
+        },
+        {
+          outputKey: "above",
+          formula: {
+            type: "count",
+            inputs: ["$$q.a", "$$q.b", "$$q.c"],
+            where: { type: "simple", operator: "gte", dataKey: "@current" as any, value: "$$q.bar" },
+          },
+        },
+      ]),
+      makeScreen("s2", "end"),
+    ],
+    edges: [seq("start", "s1"), seq("s1", "score"), seq("score", "s2")],
+    screens: [{ slug: "q", components: [] }, { slug: "end", components: [] }],
+  };
+
+  it("conditional compares against the referenced value", async () => {
+    let step = await startExperiment(flow, "start");
+    step = await traverse(step, { score: 12, bar: 10, a: 0, b: 0, c: 0 });
+    expect(step.context.data?.["score"]?.passed).toBe("yes");
+
+    step = await startExperiment(flow, "start");
+    step = await traverse(step, { score: 8, bar: 10, a: 0, b: 0, c: 0 });
+    expect(step.context.data?.["score"]?.passed).toBe("no");
+  });
+
+  it("count.where compares each input against the referenced value", async () => {
+    let step = await startExperiment(flow, "start");
+    step = await traverse(step, { score: 0, bar: 5, a: 4, b: 5, c: 9 });
+    expect(step.context.data?.["score"]?.above).toBe(2);
+  });
+});

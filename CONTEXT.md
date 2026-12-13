@@ -52,7 +52,7 @@ Renders its referenced Screen's components; advancing submits the screen's form 
 _Avoid_: page node, question node.
 
 **branch**:
-Conditional split: takes the first arm (by edge order) whose `Condition` evaluates true. Reconvergence is not enforced.
+Conditional split: takes the first arm (by edge order) whose `Condition` evaluates true. A condition `value` may itself be a data key (`value: '$$quiz.answer'`); it's resolved before comparing. Reconvergence is not enforced.
 _Avoid_: decision, if-node.
 
 **fork**:
@@ -76,7 +76,7 @@ Injects static key/value data into `context.data` under the node id, making ever
 _Avoid_: constants node, config node.
 
 **end**:
-Terminates the run. No props, no UI.
+Terminates the run, wherever it sits: inside a path, a loop iteration, or a branch arm too. A path or loop finishes when its inner chain runs out of nodes, not when it reaches an `end`. No props, no UI.
 _Avoid_: finish, completion.
 
 ### Runtime — one participant's traversal
@@ -106,7 +106,7 @@ The `props.name` of the start node selected for this run, recorded as `context.s
 _Avoid_: condition, cohort.
 
 **Stepper**:
-The progress indicator over a path's or loop's steps; `{index}`/`{total}` substitution (single braces — deliberately distinct from `{{ }}` answer piping).
+The progress indicator over a path's or loop's steps. A path counts the screens shown inside it at any depth, with a total recounted after every screen; a loop counts its iterations. `{index}`/`{total}` substitution (single braces — deliberately distinct from `{{ }}` answer piping).
 _Avoid_: progress bar (the `dashed` style isn't a bar).
 
 ### Data references and interpolation
