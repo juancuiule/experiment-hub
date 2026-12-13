@@ -9,10 +9,12 @@ import {
   InLoopState,
   InNodeState,
   InPathState,
+  NodeRecords,
   State,
 } from '../types';
 import { shuffle } from '../utils';
 import {
+  deepMerge,
   mergeContext,
   resolveLoopValues,
   withCurrentItem,
@@ -88,6 +90,41 @@ function nestData(
     data,
   );
   return mergeContext(context, { data: nested });
+}
+
+// Writes a node's records. The top-level maps keep the latest record of every
+// node. Inside loops the records also land under each enclosing iteration,
+// e.g. loops[outer].iterations[o1].loops[inner].iterations[i2].forks[F], so a
+// later iteration cannot overwrite an earlier one's.
+function record(
+  step: FlowStep,
+  context: Context,
+  records: Partial<NodeRecords>,
+): Context {
+  const latest = mergeContext(context, records);
+  const iterations = enclosingIterations(step);
+  if (iterations.length === 0) return latest;
+  const scoped = iterations.reduceRight<object>(
+    (acc, [loopId, iterKey]) => ({
+      loops: { [loopId]: { iterations: { [iterKey]: acc } } },
+    }),
+    records,
+  );
+  return deepMerge(latest, scoped);
+}
+
+// The loop iterations `step` runs in, outermost first. A dataPath holds path
+// ids and loop ids, and each loop id is followed by its iteration key.
+function enclosingIterations(step: FlowStep): [string, string][] {
+  const segments = step.dataPath ?? [];
+  const iterations: [string, string][] = [];
+  for (let i = 0; i < segments.length; i++) {
+    if (getNode(step.experiment, segments[i])?.type === 'loop') {
+      iterations.push([segments[i], segments[i + 1]]);
+      i++;
+    }
+  }
+  return iterations;
 }
 
 function shouldAutoTraverse(step: FlowStep): boolean {
@@ -175,7 +212,7 @@ async function enterStep(step: FlowStep): Promise<Moved> {
 
     // Skip the loop entirely when there are no values to iterate
     if (values.length === 0) {
-      const ctx = mergeContext(withoutCurrentItem(step.context, node.id), {
+      const ctx = record(step, withoutCurrentItem(step.context, node.id), {
         loops: { [node.id]: { order: [], values: [] } },
       });
       return continueAfter(step, node.id, ctx);
@@ -186,7 +223,8 @@ async function enterStep(step: FlowStep): Promise<Moved> {
     const order = values.map((value, i) =>
       resolveIterKey(value, i, node.props.itemKey),
     );
-    const contextWithItem = mergeContext(
+    const contextWithItem = record(
+      step,
       withCurrentItem(step.context, node.id, values, index),
       { loops: { [node.id]: { order, values } } },
     );
@@ -205,7 +243,7 @@ async function enterStep(step: FlowStep): Promise<Moved> {
   }
   if (step.state.type === 'in-path') {
     const { node, children, innerState } = step.state;
-    const pathContext = mergeContext(step.context, {
+    const pathContext = record(step, step.context, {
       paths: {
         [node.id]: { order: children.map((child) => child.id) },
       },
@@ -360,7 +398,7 @@ async function traverseInNode(
     }
     case 'checkpoint': {
       await step.handlers?.onCheckpoint?.(context, state.node.props.name);
-      const nContext = mergeContext(context, {
+      const nContext = record(step, context, {
         checkpoints: {
           [state.node.props.name]: new Date().toISOString(),
         },
@@ -383,7 +421,7 @@ async function traverseInNode(
       return enter(
         step,
         nNode,
-        mergeContext(context, { branches: { [state.node.id]: winnerId } }),
+        record(step, context, { branches: { [state.node.id]: winnerId } }),
       );
     }
     case 'fork': {
@@ -396,7 +434,7 @@ async function traverseInNode(
       return enter(
         step,
         nNode,
-        mergeContext(context, { forks: { [state.node.id]: winnerId } }),
+        record(step, context, { forks: { [state.node.id]: winnerId } }),
       );
     }
     case 'screen': {
